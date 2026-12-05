@@ -4,7 +4,7 @@
 
 - 文档版本：v0.1（骨架实现阶段）
 - 技术栈：Python 3.12 + FastAPI + SQLAlchemy 2 + SQLite/PostgreSQL；React 18 + TypeScript + Vite + Tailwind + shadcn/ui 风格组件
-- 部署形态：单个 Docker 镜像，内置前端静态资源，`linux/amd64`
+- 部署形态：单个 Docker 镜像，内置前端静态资源，支持 `linux/amd64` 与 `linux/arm64`
 
 ---
 

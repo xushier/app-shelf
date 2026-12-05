@@ -20,7 +20,16 @@ frontend/dist/
 
 # 环境与编辑器
 .env
+.env.*
+!.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
 .vscode/
 .idea/
 .DS_Store
 *.log
+
+# 本地覆盖与临时内容
+docker-compose.override.yml
+.screenshots/

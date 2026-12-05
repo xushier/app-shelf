@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     )
 
     env: str = "development"
+    version: str = "0.0.0"
     secret_key: str = "dev-insecure-change-me"
     data_dir: Path = Field(default_factory=lambda: Path("data").resolve())
     mount_root: Path = Field(default_factory=lambda: Path("data/mount").resolve())

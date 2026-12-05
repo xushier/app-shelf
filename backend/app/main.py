@@ -45,7 +45,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="App Manager",
-    version="0.1.0",
+    version=settings.version,
     lifespan=lifespan,
     # 关闭 FastAPI 0.165 默认启用的 OpenTelemetry 遥测，避免额外依赖与日志开销
     telemetry={"tracing": False, "metrics": False, "logs": False},
