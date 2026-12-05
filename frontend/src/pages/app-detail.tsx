@@ -11,6 +11,7 @@ import {
   Sparkles,
   Trash2,
   Wand2,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -286,8 +287,50 @@ function EditAppDialog({
   const [description, setDescription] = useState(app.description || "");
   const [installGuide, setInstallGuide] = useState(app.install_guide || "");
   const [screenshots, setScreenshots] = useState(app.screenshots.join("\n"));
+  const [uploadingShots, setUploadingShots] = useState(false);
   const [tags, setTags] = useState(app.tags.map((tag) => tag.name).join(", "));
   const [busy, setBusy] = useState(false);
+  const screenshotItems = screenshots
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  async function uploadScreenshots(input: HTMLInputElement) {
+    const files = Array.from(input.files || []);
+    input.value = "";
+    if (files.length === 0) return;
+    setUploadingShots(true);
+    try {
+      const urls: string[] = [];
+      for (const file of files) {
+        const form = new FormData();
+        form.append("file", file);
+        const result = await api<{ url: string }>(`/apps/${app.id}/screenshots`, {
+          method: "POST",
+          body: form,
+        });
+        urls.push(result.url);
+      }
+      setScreenshots((previous) =>
+        [...previous.split(/\r?\n/).map((item) => item.trim()).filter(Boolean), ...urls].join("\n")
+      );
+      toast.success(`已上传 ${urls.length} 张截图`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "截图上传失败");
+    } finally {
+      setUploadingShots(false);
+    }
+  }
+
+  function removeScreenshot(target: string) {
+    setScreenshots((previous) =>
+      previous
+        .split(/\r?\n/)
+        .map((item) => item.trim())
+        .filter((item) => item && item !== target)
+        .join("\n")
+    );
+  }
 
   async function save() {
     setBusy(true);
@@ -352,13 +395,53 @@ function EditAppDialog({
               placeholder="向用户介绍这款软件的功能和特点"
             />
           </div>
-          <div className="grid gap-1.5">
-            <Label>截图地址（每行一个 URL）</Label>
+          <div className="grid gap-2">
+            <div className="flex items-center justify-between">
+              <Label>截图</Label>
+              <Button type="button" variant="outline" size="sm" asChild>
+                <label htmlFor="app-screenshot-input" className="cursor-pointer">
+                  {uploadingShots ? "上传中…" : "上传截图"}
+                </label>
+              </Button>
+              <input
+                id="app-screenshot-input"
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(event) => void uploadScreenshots(event.currentTarget)}
+              />
+            </div>
+            {screenshotItems.length > 0 ? (
+              <div className="grid grid-cols-3 gap-2">
+                {screenshotItems.map((src, index) => (
+                  <div key={`${src}-${index}`} className="group relative overflow-hidden rounded-md border bg-muted">
+                    <img
+                      src={src}
+                      alt={`截图 ${index + 1}`}
+                      className="aspect-video w-full object-cover"
+                    />
+                    <button
+                      type="button"
+                      title="移除截图"
+                      onClick={() => removeScreenshot(src)}
+                      className="absolute right-1 top-1 rounded bg-black/60 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                还没有截图，点击“上传截图”添加，保存后展示在详情页。
+              </p>
+            )}
             <Textarea
-              rows={3}
+              rows={2}
               value={screenshots}
               onChange={(event) => setScreenshots(event.target.value)}
-              placeholder="https://example.com/screenshot-1.png"
+              placeholder="也可以粘贴图片链接，每行一个"
             />
           </div>
           <div className="grid gap-1.5">

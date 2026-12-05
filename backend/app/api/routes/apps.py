@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import io
 import mimetypes
+import re
 import secrets
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -265,6 +268,58 @@ def _icon_response(app: App | None):
         raise HTTPException(status_code=404, detail="图标不存在")
     media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return FileResponse(path, media_type=media, headers={"Cache-Control": "max-age=3600"})
+
+
+SCREENSHOT_LIMIT = 15 * 1024 * 1024
+
+
+@router.post("/apps/{app_id}/screenshots")
+async def upload_screenshot(
+    app_id: int,
+    file: UploadFile = File(...),
+    user: User = Depends(require_perm("edit")),
+    db: Session = Depends(get_db),
+) -> dict:
+    app = db.get(App, app_id)
+    if app is None or not can_view(db, app_id, user):
+        raise HTTPException(status_code=404, detail="应用不存在")
+    data = await file.read(SCREENSHOT_LIMIT + 1)
+    if len(data) > SCREENSHOT_LIMIT:
+        raise HTTPException(status_code=400, detail="图片不能超过 15MB")
+    try:
+        from PIL import Image
+
+        image = Image.open(io.BytesIO(data))
+        image.load()
+        if image.mode not in {"RGB", "RGBA"}:
+            image = image.convert("RGBA")
+        image.thumbnail((2400, 2400))
+        folder = settings.data_dir / "screenshots"
+        folder.mkdir(parents=True, exist_ok=True)
+        name = f"{uuid.uuid4().hex}.png"
+        image.save(folder / name, "PNG", optimize=True)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail="无法读取该图片") from exc
+    return {"url": f"/api/media/screenshots/{name}"}
+
+
+@router.get("/media/screenshots/{filename}")
+def media_screenshot(filename: str):
+    if not re.fullmatch(r"[0-9a-f]{32}\.png", filename):
+        raise HTTPException(status_code=404, detail="图片不存在")
+    folder = (settings.data_dir / "screenshots").resolve()
+    path = (folder / filename).resolve()
+    try:
+        path.relative_to(folder)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="图片不存在")
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="图片不存在")
+    return FileResponse(
+        path,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @router.get("/apps/{app_id}/icon")

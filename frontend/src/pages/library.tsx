@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
@@ -10,12 +10,14 @@ import {
   Package,
   RefreshCw,
   Search,
+  Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { UploadDialog } from "@/components/upload-dialog";
 import { AppIcon, EmptyState, LoadingScreen } from "@/components/common";
 import { useAuth } from "@/components/auth";
 import { api, post } from "@/lib/api";
@@ -39,6 +41,8 @@ export function LibraryPage() {
   const view = searchParams.get("view") === "list" ? "list" : "grid";
   const page = Number(searchParams.get("page") || "1") || 1;
   const [search, setSearch] = useState(q);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const queryClient = useQueryClient();
 
   useEffect(() => setSearch(q), [q]);
 
@@ -74,6 +78,7 @@ export function LibraryPage() {
   });
 
   const canScan = user?.role === "admin" || user?.permissions?.manage_settings;
+  const canUpload = user?.role === "admin" || user?.permissions?.upload;
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.page_size)) : 1;
 
   async function scan() {
@@ -100,6 +105,12 @@ export function LibraryPage() {
             <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
             刷新
           </Button>
+          {canUpload ? (
+            <Button size="sm" onClick={() => setUploadOpen(true)}>
+              <Upload className="h-3.5 w-3.5" />
+              上传软件
+            </Button>
+          ) : null}
           {canScan ? (
             <Button size="sm" onClick={scan}>
               <FolderSearch className="h-3.5 w-3.5" />
@@ -256,6 +267,17 @@ export function LibraryPage() {
           ) : null}
         </div>
       </div>
+
+      {uploadOpen ? (
+        <UploadDialog
+          open
+          onClose={() => setUploadOpen(false)}
+          onUploaded={() => {
+            refetch();
+            queryClient.invalidateQueries({ queryKey: ["app-facets"] });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
