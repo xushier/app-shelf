@@ -59,6 +59,7 @@ export interface AppListItem {
   name: string;
   developer: string | null;
   category: string | null;
+  description: string | null;
   icon_url: string | null;
   latest_version: string | null;
   artifact_count: number;
@@ -124,6 +125,8 @@ export interface AppDetail {
   developer: string | null;
   category: string | null;
   description: string | null;
+  install_guide: string | null;
+  screenshots: string[];
   icon_url: string | null;
   latest_version: string | null;
   tags: { id: number; name: string; color: string | null }[];
@@ -217,6 +220,22 @@ export interface PublicShare {
   expires_at: string | null;
   remaining_downloads: number | null;
   valid: boolean;
+}
+
+export interface AppShareInfo {
+  token: string;
+  url: string;
+}
+
+export interface AppFacetCategory {
+  value: string;
+  label: string;
+  count: number;
+}
+
+export interface AppFacets {
+  total: number;
+  categories: AppFacetCategory[];
 }
 
 export interface RenamePreview {

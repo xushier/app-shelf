@@ -1,33 +1,27 @@
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
   FolderSearch,
-  HardDrive,
+  LayoutGrid,
+  List,
   Package,
   RefreshCw,
-  AppWindow,
-  TriangleAlert,
+  Search,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AppIcon, EmptyState, LoadingScreen } from "@/components/common";
 import { useAuth } from "@/components/auth";
 import { api, post } from "@/lib/api";
 import { CATEGORY_LABELS, PLATFORM_LABELS, formatBytes, formatRelative } from "@/lib/format";
-import type { AppListItem, DashboardStats, Page } from "@/lib/types";
+import type { AppFacets, AppListItem, Page } from "@/lib/types";
 import { cn } from "@/lib/utils";
-
-const CATEGORY_OPTIONS = [
-  { value: "", label: "全部类别" },
-  ...Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label })),
-];
 
 const PLATFORM_OPTIONS = [
   { value: "", label: "全部平台" },
@@ -35,14 +29,14 @@ const PLATFORM_OPTIONS = [
 ];
 
 export function LibraryPage() {
-  const navigate = useNavigate();
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get("q") || "";
-  const category = searchParams.get("category") || "";
+  const appCategory = searchParams.get("app_category") || "";
   const platform = searchParams.get("platform") || "";
   const status = searchParams.get("status") || "";
   const sort = searchParams.get("sort") || "name";
+  const view = searchParams.get("view") === "list" ? "list" : "grid";
   const page = Number(searchParams.get("page") || "1") || 1;
   const [search, setSearch] = useState(q);
 
@@ -63,9 +57,9 @@ export function LibraryPage() {
     setSearchParams(next, { replace: true });
   }
 
-  const query = new URLSearchParams({ page: String(page), page_size: "50", sort });
+  const query = new URLSearchParams({ page: String(page), page_size: "48", sort });
   if (q) query.set("q", q);
-  if (category) query.set("category", category);
+  if (appCategory) query.set("app_category", appCategory);
   if (platform) query.set("platform", platform);
   if (status) query.set("status_filter", status);
 
@@ -73,9 +67,10 @@ export function LibraryPage() {
     queryKey: ["apps", query.toString()],
     queryFn: () => api<Page<AppListItem>>(`/apps?${query.toString()}`),
   });
-  const { data: stats } = useQuery({
-    queryKey: ["stats"],
-    queryFn: () => api<DashboardStats>("/dashboard/stats"),
+  const { data: facets } = useQuery({
+    queryKey: ["app-facets"],
+    queryFn: () => api<AppFacets>("/apps/facets"),
+    staleTime: 30_000,
   });
 
   const canScan = user?.role === "admin" || user?.permissions?.manage_settings;
@@ -91,72 +86,20 @@ export function LibraryPage() {
   }
 
   return (
-    <div className="page-container grid gap-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={<AppWindow className="h-4 w-4" />} label="应用" value={String(stats?.apps ?? 0)} />
-        <StatCard icon={<Package className="h-4 w-4" />} label="产物" value={String(stats?.artifacts ?? 0)} />
-        <StatCard icon={<HardDrive className="h-4 w-4" />} label="占用空间" value={formatBytes(stats?.total_size ?? 0)} />
-        <StatCard
-          icon={<TriangleAlert className="h-4 w-4" />}
-          label="待处理"
-          value={String((stats?.low_confidence ?? 0) + (stats?.missing ?? 0))}
-          hint={`${stats?.low_confidence ?? 0} 待确认 · ${stats?.missing ?? 0} 缺失`}
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <Input
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="在当前库中搜索…"
-          className="h-8 w-full sm:w-64"
-        />
-        <select
-          value={category}
-          onChange={(event) => update({ category: event.target.value, page: null })}
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-        >
-          {CATEGORY_OPTIONS.map((item) => (
-            <option key={item.value} value={item.value}>{item.label}</option>
-          ))}
-        </select>
-        <select
-          value={platform}
-          onChange={(event) => update({ platform: event.target.value, page: null })}
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-        >
-          {PLATFORM_OPTIONS.map((item) => (
-            <option key={item.value} value={item.value}>{item.label}</option>
-          ))}
-        </select>
-        <select
-          value={status}
-          onChange={(event) => update({ status: event.target.value, page: null })}
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-        >
-          <option value="">全部状态</option>
-          <option value="low_confidence">待确认</option>
-          <option value="missing">文件缺失</option>
-        </select>
-        <select
-          value={sort}
-          onChange={(event) => update({ sort: event.target.value, page: null })}
-          className="h-8 rounded-md border bg-background px-2 text-xs"
-        >
-          <option value="name">按名称</option>
-          <option value="updated">按更新时间</option>
-          <option value="created">按加入时间</option>
-        </select>
-        <div className="ml-auto flex items-center gap-2">
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
-                <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
-                刷新
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>重新加载当前列表</TooltipContent>
-          </Tooltip>
+    <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">应用库</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {facets?.total ?? data?.total ?? 0} 款软件
+            {appCategory ? " · 已按分类筛选" : ""}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} />
+            刷新
+          </Button>
           {canScan ? (
             <Button size="sm" onClick={scan}>
               <FolderSearch className="h-3.5 w-3.5" />
@@ -166,155 +109,282 @@ export function LibraryPage() {
         </div>
       </div>
 
-      <Card>
-        {isLoading ? (
-          <LoadingScreen />
-        ) : !data || data.items.length === 0 ? (
-          <CardContent className="p-4">
-            <EmptyState
-              icon={<Package className="h-8 w-8" />}
-              title={q ? "没有匹配的应用" : "资源库还是空的"}
-              description={
-                q
-                  ? "尝试调整关键词或筛选条件。"
-                  : "把安装包放入映射目录或 inbox，然后点击“扫描收件箱”。也可以在设置中配置来源目录并立即扫描。"
-              }
-              action={
-                canScan ? (
-                  <Button size="sm" onClick={scan}>
-                    <FolderSearch className="h-3.5 w-3.5" /> 扫描收件箱
-                  </Button>
-                ) : undefined
-              }
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-72">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="搜索软件名称、开发商…"
+            className="h-9 pl-8"
+          />
+        </div>
+        <select
+          value={platform}
+          onChange={(event) => update({ platform: event.target.value, page: null })}
+          className="h-9 rounded-md border bg-background px-2 text-xs"
+        >
+          {PLATFORM_OPTIONS.map((item) => (
+            <option key={item.value} value={item.value}>{item.label}</option>
+          ))}
+        </select>
+        <select
+          value={status}
+          onChange={(event) => update({ status: event.target.value, page: null })}
+          className="h-9 rounded-md border bg-background px-2 text-xs"
+        >
+          <option value="">全部状态</option>
+          <option value="low_confidence">待确认</option>
+          <option value="missing">文件缺失</option>
+        </select>
+        <select
+          value={sort}
+          onChange={(event) => update({ sort: event.target.value, page: null })}
+          className="h-9 rounded-md border bg-background px-2 text-xs"
+        >
+          <option value="name">按名称</option>
+          <option value="updated">按更新时间</option>
+          <option value="created">按加入时间</option>
+        </select>
+        <div className="ml-auto flex items-center rounded-md border p-0.5">
+          <Button
+            variant={view === "grid" ? "secondary" : "ghost"}
+            size="icon-sm"
+            title="卡片视图"
+            onClick={() => update({ view: "grid" })}
+          >
+            <LayoutGrid className="h-4 w-4" />
+          </Button>
+          <Button
+            variant={view === "list" ? "secondary" : "ghost"}
+            size="icon-sm"
+            title="列表视图"
+            onClick={() => update({ view: "list" })}
+          >
+            <List className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      <div className="mt-5 grid items-start gap-5 lg:grid-cols-[190px_minmax(0,1fr)]">
+        <aside className="lg:sticky lg:top-20">
+          <div className="mb-2 hidden px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground lg:block">
+            软件分类
+          </div>
+          <div className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:mx-0 lg:block lg:space-y-0.5 lg:overflow-visible lg:px-0">
+            <CategoryButton
+              active={!appCategory}
+              label="全部应用"
+              count={facets?.total}
+              onClick={() => update({ app_category: null, page: null })}
             />
-          </CardContent>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="table-dense w-full min-w-[860px]">
-              <thead>
-                <tr>
-                  <th className="w-[38%]">应用</th>
-                  <th>版本</th>
-                  <th>类别</th>
-                  <th>平台</th>
-                  <th className="text-right">大小</th>
-                  <th>更新</th>
-                  <th className="w-8" />
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((app) => (
-                  <tr
-                    key={app.id}
-                    className="cursor-pointer"
-                    onClick={() => navigate(`/apps/${app.id}`)}
-                  >
-                    <td>
-                      <div className="flex items-center gap-3">
-                        <AppIcon src={app.icon_url} name={app.name} />
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate font-medium">{app.name}</span>
-                            {app.low_confidence ? <Badge variant="warning">待确认</Badge> : null}
-                          </div>
-                          <div className="truncate text-[11px] text-muted-foreground">
-                            {app.developer || "未知开发商"}
-                            {app.artifact_count > 1 ? ` · ${app.artifact_count} 个产物` : ""}
-                          </div>
-                          {app.tags.length ? (
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {app.tags.slice(0, 4).map((tag) => (
-                                <Badge key={tag} variant="muted">{tag}</Badge>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap font-mono text-xs">{app.latest_version || "—"}</td>
-                    <td>
-                      <div className="flex flex-wrap gap-1">
-                        {app.categories.slice(0, 3).map((item) => (
-                          <Badge key={item} variant="secondary">{CATEGORY_LABELS[item] || item}</Badge>
-                        ))}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="flex flex-wrap gap-1">
-                        {app.platforms.length ? (
-                          app.platforms.slice(0, 2).map((item) => (
-                            <Badge key={item} variant="outline">{PLATFORM_LABELS[item] || item}</Badge>
-                          ))
-                        ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="text-right font-mono text-xs">{formatBytes(app.total_size)}</td>
-                    <td className="whitespace-nowrap text-xs text-muted-foreground">
-                      {formatRelative(app.updated_at)}
-                    </td>
-                    <td>
-                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {facets?.categories.map((item) => (
+              <CategoryButton
+                key={item.value}
+                active={appCategory === item.value}
+                label={item.label}
+                count={item.count}
+                onClick={() => update({ app_category: item.value, page: null })}
+              />
+            ))}
           </div>
-        )}
-        {data && data.total > 0 ? (
-          <div className="flex items-center justify-between border-t px-3 py-2 text-xs text-muted-foreground">
-            <span>共 {data.total} 个应用</span>
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="icon-sm"
-                disabled={page <= 1}
-                onClick={() => update({ page: String(page - 1) })}
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </Button>
-              <span>{page} / {totalPages}</span>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                disabled={page >= totalPages}
-                onClick={() => update({ page: String(page + 1) })}
-              >
-                <ChevronRight className="h-4 w-4" />
-              </Button>
+        </aside>
+
+        <div className="min-w-0">
+          {isLoading ? (
+            <LoadingScreen />
+          ) : !data || data.items.length === 0 ? (
+            <Card>
+              <CardContent className="p-6">
+                <EmptyState
+                  icon={<Package className="h-8 w-8" />}
+                  title={q ? "没有匹配的软件" : "这个分类还没有软件"}
+                  description={
+                    q
+                      ? "尝试调整关键词或筛选条件。"
+                      : "把安装包放入映射目录或 inbox，然后点击“扫描收件箱”。"
+                  }
+                  action={
+                    canScan ? (
+                      <Button size="sm" onClick={scan}>
+                        <FolderSearch className="h-3.5 w-3.5" /> 扫描收件箱
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              </CardContent>
+            </Card>
+          ) : view === "grid" ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {data.items.map((app) => (
+                <AppCard key={app.id} app={app} />
+              ))}
             </div>
-          </div>
-        ) : null}
-      </Card>
+          ) : (
+            <Card>
+              <div className="divide-y">
+                {data.items.map((app) => (
+                  <AppRow key={app.id} app={app} />
+                ))}
+              </div>
+            </Card>
+          )}
+
+          {data && data.total > 0 ? (
+            <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
+              <span>共 {data.total} 个应用</span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={page <= 1}
+                  onClick={() => update({ page: String(page - 1) })}
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <span>{page} / {totalPages}</span>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  disabled={page >= totalPages}
+                  onClick={() => update({ page: String(page + 1) })}
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
 
-function StatCard({
-  icon,
+function CategoryButton({
+  active,
   label,
-  value,
-  hint,
+  count,
+  onClick,
 }: {
-  icon: React.ReactNode;
+  active: boolean;
   label: string;
-  value: string;
-  hint?: string;
+  count?: number;
+  onClick: () => void;
 }) {
   return (
-    <Card>
-      <CardContent className="flex items-center gap-3 p-3.5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-          {icon}
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors lg:w-full",
+        active
+          ? "bg-primary text-primary-foreground"
+          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+      )}
+    >
+      <span className="truncate">{label}</span>
+      {typeof count === "number" ? (
+        <span className={cn("ml-auto text-[10px]", active ? "text-primary-foreground/70" : "text-muted-foreground")}>
+          {count}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+function AppCard({ app }: { app: AppListItem }) {
+  return (
+    <Link
+      to={`/apps/${app.id}`}
+      className="group flex flex-col rounded-xl border bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+    >
+      <div className="flex items-start gap-3">
+        <AppIcon
+          src={app.icon_url}
+          name={app.name}
+          className="h-14 w-14 shrink-0 rounded-xl border bg-background"
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <h3 className="truncate text-sm font-semibold transition-colors group-hover:text-primary">
+              {app.name}
+            </h3>
+            {app.low_confidence ? <Badge variant="warning">待确认</Badge> : null}
+          </div>
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+            {app.developer || "未知开发商"}
+          </p>
+          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+            {app.latest_version ? `v${app.latest_version}` : "版本未知"}
+          </p>
         </div>
-        <div className="min-w-0">
-          <div className="truncate text-[11px] text-muted-foreground">{label}</div>
-          <div className="text-lg font-semibold leading-6">{value}</div>
-          {hint ? <div className="truncate text-[10px] text-muted-foreground">{hint}</div> : null}
+      </div>
+
+      <p className="mt-3 line-clamp-2 min-h-[2.5rem] text-xs leading-5 text-muted-foreground">
+        {app.description || "暂无简介，点击查看软件详情与下载。"}
+      </p>
+
+      <div className="mt-3 flex flex-wrap items-center gap-1">
+        {app.platforms.slice(0, 3).map((platform) => (
+          <Badge key={platform} variant="outline">
+            {PLATFORM_LABELS[platform] || platform}
+          </Badge>
+        ))}
+        {app.categories.slice(0, 2).map((category) => (
+          <Badge key={category} variant="secondary">
+            {CATEGORY_LABELS[category] || category}
+          </Badge>
+        ))}
+        <span className="ml-auto text-[10px] text-muted-foreground">
+          {formatBytes(app.total_size)}
+        </span>
+      </div>
+
+      <div className="mt-3 flex items-center justify-between border-t pt-2.5 text-[10px] text-muted-foreground">
+        <span>{app.artifact_count} 个下载</span>
+        <span>{formatRelative(app.updated_at)}</span>
+      </div>
+    </Link>
+  );
+}
+
+function AppRow({ app }: { app: AppListItem }) {
+  return (
+    <Link
+      to={`/apps/${app.id}`}
+      className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
+    >
+      <AppIcon
+        src={app.icon_url}
+        name={app.name}
+        className="h-11 w-11 shrink-0 rounded-lg border bg-background"
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate text-sm font-medium group-hover:text-primary">{app.name}</span>
+          {app.low_confidence ? <Badge variant="warning">待确认</Badge> : null}
+          {app.latest_version ? (
+            <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
+              v{app.latest_version}
+            </span>
+          ) : null}
         </div>
-      </CardContent>
-    </Card>
+        <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+          {app.description || app.developer || "暂无简介"}
+        </p>
+      </div>
+      <div className="hidden shrink-0 items-center gap-1 md:flex">
+        {app.platforms.slice(0, 3).map((platform) => (
+          <Badge key={platform} variant="outline">
+            {PLATFORM_LABELS[platform] || platform}
+          </Badge>
+        ))}
+      </div>
+      <div className="hidden w-24 shrink-0 text-right text-[11px] text-muted-foreground sm:block">
+        <div>{formatBytes(app.total_size)}</div>
+        <div>{app.artifact_count} 个下载</div>
+      </div>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+    </Link>
   );
 }

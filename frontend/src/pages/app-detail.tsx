@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ArrowLeft,
   Download,
+  ExternalLink,
   FolderInput,
   MoreHorizontal,
   Pencil,
@@ -14,10 +14,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -34,24 +32,26 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { AppIcon, EmptyState, LoadingScreen, StatusBadge } from "@/components/common";
+import { EmptyState, LoadingScreen } from "@/components/common";
+import { AppShowcase } from "@/components/app-showcase";
 import { useAuth } from "@/components/auth";
 import { api, del, patch, post } from "@/lib/api";
-import { CATEGORY_LABELS, PLATFORM_LABELS, formatBytes, formatDate, percent } from "@/lib/format";
+import { CATEGORY_LABELS, PLATFORM_LABELS, formatDate } from "@/lib/format";
 import type {
   AppDetail,
+  AppShareInfo,
   Artifact,
   MetaOptions,
   RenamePreview,
   ShareInfo,
 } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 type DialogState =
   | { type: "edit-app" }
   | { type: "edit-artifact"; artifact: Artifact }
   | { type: "preview"; artifact: Artifact; preview: RenamePreview }
   | { type: "share"; artifact: Artifact; share?: ShareInfo }
+  | { type: "share-page" }
   | { type: "ai"; artifact: Artifact; suggestion?: Record<string, unknown> }
   | { type: "delete"; artifact: Artifact }
   | null;
@@ -61,7 +61,6 @@ export function AppDetailPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [dialog, setDialog] = useState<DialogState>(null);
-  const [groupBy, setGroupBy] = useState<"category" | "platform" | "version">("category");
   const [previewing, setPreviewing] = useState(false);
 
   const { data: app, isLoading, refetch } = useQuery({
@@ -73,21 +72,6 @@ export function AppDetailPage() {
     queryFn: () => api<MetaOptions>("/meta/options"),
     staleTime: Infinity,
   });
-
-  const grouped = useMemo(() => {
-    if (!app) return [] as { key: string; items: Artifact[] }[];
-    const map = new Map<string, Artifact[]>();
-    for (const artifact of app.artifacts) {
-      const key =
-        groupBy === "category"
-          ? CATEGORY_LABELS[artifact.category] || artifact.category
-          : groupBy === "platform"
-            ? PLATFORM_LABELS[artifact.platform || ""] || "未标注平台"
-            : artifact.version_label || "未知版本";
-      map.set(key, [...(map.get(key) || []), artifact]);
-    }
-    return [...map.entries()].map(([key, items]) => ({ key, items }));
-  }, [app, groupBy]);
 
   if (isLoading) return <LoadingScreen />;
   if (!app) {
@@ -146,208 +130,75 @@ export function AppDetailPage() {
     }
   }
 
-  return (
-    <div className="page-container grid gap-4">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <Button variant="ghost" size="sm" onClick={() => navigate("/")}>
-          <ArrowLeft className="h-3.5 w-3.5" /> 资源库
-        </Button>
-        <span>/</span>
-        <span className="truncate text-foreground">{app.name}</span>
-      </div>
-
-      <Card>
-        <CardContent className="flex flex-wrap items-start gap-4 p-4">
-          <AppIcon src={app.icon_url} name={app.name} className="h-16 w-16 rounded-xl" />
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold">{app.name}</h1>
-              {app.latest_version ? <Badge variant="secondary">v{app.latest_version}</Badge> : null}
-            </div>
-            <div className="mt-1 text-xs text-muted-foreground">
-              {app.developer || "未知开发商"}
-              {app.category ? ` · ${app.category}` : ""}
-              {` · 加入于 ${formatDate(app.created_at)}`}
-            </div>
-            {app.description ? (
-              <p className="mt-2 max-w-3xl whitespace-pre-line text-xs leading-5 text-muted-foreground">
-                {app.description}
-              </p>
-            ) : null}
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {app.tags.map((tag) => (
-                <Badge key={tag.id} variant="muted">{tag.name}</Badge>
-              ))}
-              <Badge variant="outline">{app.artifacts.length} 个产物</Badge>
-              <Badge variant="outline">{app.versions.length} 个版本</Badge>
-            </div>
-          </div>
-          {canEdit ? (
-            <Button variant="outline" size="sm" onClick={() => setDialog({ type: "edit-app" })}>
-              <Pencil className="h-3.5 w-3.5" /> 编辑应用
-            </Button>
+  function renderArtifactMenu(artifact: Artifact) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="icon-sm">
+            <MoreHorizontal className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuLabel>{artifact.category_label}</DropdownMenuLabel>
+          {artifact.download_url ? (
+            <DropdownMenuItem asChild>
+              <a href={artifact.download_url}>
+                <Download className="h-4 w-4" /> 下载
+              </a>
+            </DropdownMenuItem>
           ) : null}
-        </CardContent>
-      </Card>
+          {artifact.source_url ? (
+            <DropdownMenuItem asChild>
+              <a href={artifact.source_url} target="_blank" rel="noreferrer">
+                <ExternalLink className="h-4 w-4" /> 打开链接
+              </a>
+            </DropdownMenuItem>
+          ) : null}
+          {canEdit ? (
+            <DropdownMenuItem onClick={() => setDialog({ type: "edit-artifact", artifact })}>
+              <Pencil className="h-4 w-4" /> 编辑元数据
+            </DropdownMenuItem>
+          ) : null}
+          {artifact.download_url ? (
+            <DropdownMenuItem onClick={() => setDialog({ type: "share", artifact })}>
+              <Share2 className="h-4 w-4" /> 创建分享
+            </DropdownMenuItem>
+          ) : null}
+          {canRename || canOrganize ? (
+            <DropdownMenuItem onClick={() => void openPreview(artifact)}>
+              <Wand2 className="h-4 w-4" /> 重命名 / 整理…
+            </DropdownMenuItem>
+          ) : null}
+          {canEdit ? (
+            <DropdownMenuItem onClick={() => void openAi(artifact)}>
+              <Sparkles className="h-4 w-4" /> AI 识别
+            </DropdownMenuItem>
+          ) : null}
+          {canDelete ? (
+            <>
+              <DropdownMenuSeparator className="my-1 h-px bg-border" />
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => setDialog({ type: "delete", artifact })}
+              >
+                <Trash2 className="h-4 w-4" /> 移入回收站
+              </DropdownMenuItem>
+            </>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="text-sm font-medium">产物</div>
-        <div className="ml-auto flex items-center gap-1">
-          <span className="text-[11px] text-muted-foreground">分组</span>
-          {([
-            ["category", "类别"],
-            ["platform", "平台"],
-            ["version", "版本"],
-          ] as const).map(([value, label]) => (
-            <Button
-              key={value}
-              variant={groupBy === value ? "secondary" : "ghost"}
-              size="xs"
-              onClick={() => setGroupBy(value)}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      {app.artifacts.length === 0 ? (
-        <EmptyState title="暂无产物" description="将文件放入 inbox 或来源目录后扫描。" />
-      ) : (
-        <div className="grid gap-3">
-          {grouped.map((group) => (
-            <Card key={group.key}>
-              <CardHeader className="flex-row items-center justify-between py-3">
-                <CardTitle>{group.key}</CardTitle>
-                <span className="text-[11px] text-muted-foreground">{group.items.length} 项</span>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className="table-dense w-full min-w-[900px]">
-                    <thead>
-                      <tr>
-                        <th className="w-[28%]">文件</th>
-                        <th>版本</th>
-                        <th>平台 / 架构</th>
-                        <th>来源 / 备注</th>
-                        <th className="text-right">大小</th>
-                        <th>状态</th>
-                        <th className="w-10" />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {group.items.map((artifact) => (
-                        <tr key={artifact.id} className={artifact.naming_dirty ? "stale-row" : ""}>
-                          <td>
-                            <div className="max-w-[360px]">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate font-medium">
-                                  {artifact.display_name || artifact.app_id}
-                                </span>
-                              </div>
-                              <div className="truncate font-mono text-[10px] text-muted-foreground" title={artifact.file?.path}>
-                                {artifact.file?.path || artifact.source_url || "—"}
-                              </div>
-                              {artifact.item_name ? (
-                                <div className="mt-0.5 text-[11px] text-muted-foreground">
-                                  项目：{artifact.item_name}
-                                </div>
-                              ) : null}
-                            </div>
-                          </td>
-                          <td className="whitespace-nowrap font-mono text-xs">
-                            {artifact.version_label || "—"}
-                          </td>
-                          <td className="whitespace-nowrap text-xs">
-                            {artifact.platform ? PLATFORM_LABELS[artifact.platform] || artifact.platform : "—"}
-                            {artifact.arch ? ` / ${artifact.arch}` : ""}
-                          </td>
-                          <td>
-                            <div className="max-w-[220px] truncate text-xs">
-                              {[artifact.credit, artifact.origin, artifact.variant]
-                                .filter(Boolean)
-                                .join(" · ") || "—"}
-                            </div>
-                            {artifact.note ? (
-                              <div className="truncate text-[10px] text-muted-foreground">{artifact.note}</div>
-                            ) : null}
-                          </td>
-                          <td className="text-right font-mono text-xs">
-                            {formatBytes(artifact.file?.size ?? 0)}
-                          </td>
-                          <td>
-                            <div className="flex flex-col items-start gap-1">
-                              <StatusBadge status={artifact.status} confidence={artifact.confidence} />
-                              {artifact.naming_dirty ? <Badge variant="outline">建议重命名</Badge> : null}
-                              {!artifact.status.startsWith("missing") && artifact.confidence > 0 ? (
-                                <span className="text-[10px] text-muted-foreground">
-                                  识别 {percent(artifact.confidence)} · {artifact.recognized_by}
-                                </span>
-                              ) : null}
-                            </div>
-                          </td>
-                          <td>
-                            <DropdownMenu>
-                              <DropdownMenuTrigger asChild>
-                                <Button variant="ghost" size="icon-sm">
-                                  <MoreHorizontal className="h-4 w-4" />
-                                </Button>
-                              </DropdownMenuTrigger>
-                              <DropdownMenuContent align="end" className="w-48">
-                                <DropdownMenuLabel>{artifact.category_label}</DropdownMenuLabel>
-                                {artifact.download_url ? (
-                                  <DropdownMenuItem asChild>
-                                    <a href={artifact.download_url}>
-                                      <Download className="h-4 w-4" /> 下载
-                                    </a>
-                                  </DropdownMenuItem>
-                                ) : null}
-                                {canEdit ? (
-                                  <DropdownMenuItem onClick={() => setDialog({ type: "edit-artifact", artifact })}>
-                                    <Pencil className="h-4 w-4" /> 编辑元数据
-                                  </DropdownMenuItem>
-                                ) : null}
-                                {canRename || canOrganize ? (
-                                  <DropdownMenuItem onClick={() => void openPreview(artifact)}>
-                                    <Wand2 className="h-4 w-4" /> 重命名 / 整理…
-                                  </DropdownMenuItem>
-                                ) : null}
-                                {canEdit ? (
-                                  <DropdownMenuItem onClick={() => void openAi(artifact)}>
-                                    <Sparkles className="h-4 w-4" /> AI 识别
-                                  </DropdownMenuItem>
-                                ) : null}
-                                {artifact.download_url ? (
-                                  <DropdownMenuItem
-                                    onClick={() => setDialog({ type: "share", artifact })}
-                                  >
-                                    <Share2 className="h-4 w-4" /> 创建分享
-                                  </DropdownMenuItem>
-                                ) : null}
-                                {canDelete ? (
-                                  <>
-                                    <DropdownMenuSeparator className="my-1 h-px bg-border" />
-                                    <DropdownMenuItem
-                                      className="text-destructive focus:text-destructive"
-                                      onClick={() => setDialog({ type: "delete", artifact })}
-                                    >
-                                      <Trash2 className="h-4 w-4" /> 移入回收站
-                                    </DropdownMenuItem>
-                                  </>
-                                ) : null}
-                              </DropdownMenuContent>
-                            </DropdownMenu>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
+  return (
+    <div className="page-container">
+      <AppShowcase
+        app={app}
+        backHref="/"
+        onEditApp={canEdit ? () => setDialog({ type: "edit-app" }) : undefined}
+        onSharePage={() => setDialog({ type: "share-page" })}
+        renderArtifactMenu={renderArtifactMenu}
+      />
 
       {dialog?.type === "edit-app" ? (
         <EditAppDialog
@@ -390,6 +241,10 @@ export function AppDetailPage() {
         <ShareDialog artifact={dialog.artifact} onClose={() => setDialog(null)} />
       ) : null}
 
+      {dialog?.type === "share-page" ? (
+        <SharePageDialog app={app} onClose={() => setDialog(null)} />
+      ) : null}
+
       {dialog?.type === "ai" ? (
         <AiDialog
           artifact={dialog.artifact}
@@ -429,6 +284,8 @@ function EditAppDialog({
   const [developer, setDeveloper] = useState(app.developer || "");
   const [category, setCategory] = useState(app.category || "");
   const [description, setDescription] = useState(app.description || "");
+  const [installGuide, setInstallGuide] = useState(app.install_guide || "");
+  const [screenshots, setScreenshots] = useState(app.screenshots.join("\n"));
   const [tags, setTags] = useState(app.tags.map((tag) => tag.name).join(", "));
   const [busy, setBusy] = useState(false);
 
@@ -440,6 +297,11 @@ function EditAppDialog({
         developer: developer || null,
         category: category || null,
         description: description || null,
+        install_guide: installGuide || null,
+        screenshots: screenshots
+          .split(/\r?\n/)
+          .map((item) => item.trim())
+          .filter(Boolean),
         tags: tags.split(",").map((item) => item.trim()).filter(Boolean),
       });
       toast.success("应用信息已保存");
@@ -453,7 +315,7 @@ function EditAppDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>编辑应用</DialogTitle>
           <DialogDescription>修改名称或分类后，相关产物将标记为“建议重命名”。</DialogDescription>
@@ -482,13 +344,92 @@ function EditAppDialog({
             <Input value={tags} onChange={(event) => setTags(event.target.value)} />
           </div>
           <div className="grid gap-1.5">
-            <Label>描述</Label>
-            <Textarea value={description} onChange={(event) => setDescription(event.target.value)} />
+            <Label>简介</Label>
+            <Textarea
+              rows={4}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="向用户介绍这款软件的功能和特点"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label>截图地址（每行一个 URL）</Label>
+            <Textarea
+              rows={3}
+              value={screenshots}
+              onChange={(event) => setScreenshots(event.target.value)}
+              placeholder="https://example.com/screenshot-1.png"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <Label>安装教程</Label>
+            <Textarea
+              rows={5}
+              value={installGuide}
+              onChange={(event) => setInstallGuide(event.target.value)}
+              placeholder="1. 下载安装包&#10;2. 双击运行并按提示完成安装"
+            />
           </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>取消</Button>
           <Button onClick={save} disabled={busy || !name.trim()}>保存</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SharePageDialog({ app, onClose }: { app: AppDetail; onClose: () => void }) {
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    post<AppShareInfo>(`/apps/${app.id}/share`)
+      .then((result) => {
+        if (active) setUrl(`${window.location.origin}${result.url}`);
+      })
+      .catch((reason) => {
+        if (active) setError(reason instanceof Error ? reason.message : "生成分享链接失败");
+      });
+    return () => {
+      active = false;
+    };
+  }, [app.id]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("分享链接已复制");
+    } catch {
+      toast.error("复制失败，请手动复制");
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>分享软件页面</DialogTitle>
+          <DialogDescription>
+            获得链接的人无需登录即可查看软件介绍、截图、教程和全部下载。
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2">
+          <Label>分享链接</Label>
+          <Input readOnly value={url || (error ? error : "正在生成…")} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>关闭</Button>
+          {url ? (
+            <Button variant="outline" asChild>
+              <a href={url} target="_blank" rel="noreferrer">
+                <ExternalLink className="h-4 w-4" /> 预览
+              </a>
+            </Button>
+          ) : null}
+          <Button onClick={copy} disabled={!url}>复制链接</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import mimetypes
+import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -20,10 +22,20 @@ from app.api.routes.files import file_response
 from app.config import settings
 from app.constants import ARCHS, ARTIFACT_CATEGORIES, PLATFORMS
 from app.db import get_db
-from app.models import App, AppTag, AppVisibility, Artifact, FileEntry, Tag, User
+from app.models import (
+    App,
+    AppShare,
+    AppTag,
+    AppVisibility,
+    Artifact,
+    FileEntry,
+    Tag,
+    User,
+)
 from app.schemas import (
     AppDetail,
     AppListItem,
+    AppShareOut,
     AppUpdate,
     ArtifactOut,
     ArtifactUpdate,
@@ -76,6 +88,7 @@ def _check_artifact(db: Session, artifact_id: int, user: User) -> Artifact:
 def list_apps(
     q: str | None = None,
     category: str | None = None,
+    app_category: str | None = None,
     platform: str | None = None,
     tag: str | None = None,
     status_filter: str | None = None,
@@ -101,6 +114,13 @@ def list_apps(
                 )
             )
         )
+    if app_category:
+        if app_category == "__none__":
+            query = query.where(
+                or_(App.category.is_(None), func.trim(App.category) == "")
+            )
+        else:
+            query = query.where(func.trim(App.category) == app_category)
     if platform:
         query = query.where(
             App.id.in_(
@@ -152,6 +172,32 @@ def list_apps(
     )
 
 
+@router.get("/apps/facets")
+def app_facets(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows = db.execute(
+        select(App.category, func.count(App.id))
+        .where(visibility_filter(user))
+        .group_by(App.category)
+    ).all()
+    merged: dict[str, int] = {}
+    for value, count in rows:
+        key = (value or "").strip()
+        merged[key] = merged.get(key, 0) + count
+    categories = [
+        {
+            "value": key or "__none__",
+            "label": key or "未分类",
+            "count": count,
+        }
+        for key, count in merged.items()
+    ]
+    categories.sort(key=lambda item: (-item["count"], item["label"]))
+    return {"total": sum(merged.values()), "categories": categories}
+
+
 @router.get("/apps/{app_id}", response_model=AppDetail)
 def get_app(
     app_id: int,
@@ -175,9 +221,11 @@ def update_app(
     if app is None:
         raise HTTPException(status_code=404, detail="应用不存在")
     naming_changed = False
-    for field in ("name", "developer", "category", "description"):
+    for field in ("name", "developer", "category", "description", "install_guide", "screenshots"):
         value = getattr(payload, field)
         if value is not None:
+            if field == "screenshots":
+                value = [item.strip() for item in value if item and item.strip()]
             if field in {"name", "developer", "category"} and value != getattr(app, field):
                 naming_changed = True
             setattr(app, field, value)
@@ -205,14 +253,8 @@ def update_app(
     return OkResponse(message="已保存")
 
 
-@router.get("/apps/{app_id}/icon")
-def app_icon(
-    app_id: int,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    app = db.get(App, app_id)
-    if app is None or not app.icon_path or not can_view(db, app_id, user):
+def _icon_response(app: App | None):
+    if app is None or not app.icon_path:
         raise HTTPException(status_code=404, detail="图标不存在")
     path = (settings.icon_dir / app.icon_path).resolve()
     try:
@@ -223,6 +265,108 @@ def app_icon(
         raise HTTPException(status_code=404, detail="图标不存在")
     media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return FileResponse(path, media_type=media, headers={"Cache-Control": "max-age=3600"})
+
+
+@router.get("/apps/{app_id}/icon")
+def app_icon(
+    app_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    app = db.get(App, app_id)
+    if app is None or not can_view(db, app_id, user):
+        raise HTTPException(status_code=404, detail="图标不存在")
+    return _icon_response(app)
+
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _valid_app_share(db: Session, token: str) -> AppShare:
+    share = db.scalar(select(AppShare).where(AppShare.token == token))
+    if share is None or share.revoked_at is not None:
+        raise HTTPException(status_code=404, detail="分享不存在或已撤销")
+    expires = _aware(share.expires_at)
+    if expires and expires < datetime.now(timezone.utc):
+        raise HTTPException(status_code=410, detail="分享已过期")
+    return share
+
+
+@router.post("/apps/{app_id}/share", response_model=AppShareOut)
+def share_app(
+    app_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AppShareOut:
+    app = db.get(App, app_id)
+    if app is None or not can_view(db, app_id, user):
+        raise HTTPException(status_code=404, detail="应用不存在")
+    share = db.scalar(
+        select(AppShare).where(
+            AppShare.app_id == app_id, AppShare.revoked_at.is_(None)
+        )
+    )
+    expires = _aware(share.expires_at) if share else None
+    if share is not None and expires and expires < datetime.now(timezone.utc):
+        share.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+        share = None
+    if share is None:
+        share = AppShare(
+            token=secrets.token_urlsafe(24),
+            app_id=app_id,
+            created_by=user.id,
+        )
+        db.add(share)
+        db.commit()
+        db.refresh(share)
+    return AppShareOut(token=share.token, url=f"/s/{share.token}")
+
+
+@router.get("/public/apps/{token}", response_model=AppDetail)
+def public_app(
+    token: str,
+    db: Session = Depends(get_db),
+) -> AppDetail:
+    share = _valid_app_share(db, token)
+    app = _load_app(db, share.app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="应用不存在")
+    return AppDetail(**app_detail(db, app, public_token=token))
+
+
+@router.get("/public/apps/{token}/icon")
+def public_app_icon(token: str, db: Session = Depends(get_db)):
+    share = _valid_app_share(db, token)
+    return _icon_response(db.get(App, share.app_id))
+
+
+@router.get("/public/apps/{token}/download/{artifact_id}")
+def public_app_download(
+    token: str,
+    artifact_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    share = _valid_app_share(db, token)
+    artifact = db.get(Artifact, artifact_id)
+    if (
+        artifact is None
+        or artifact.app_id != share.app_id
+        or artifact.entry_type != "file"
+        or artifact.status != "active"
+        or not artifact.file
+    ):
+        raise HTTPException(status_code=404, detail="文件不可用")
+    path = resolve_rel(artifact.file.path)
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="文件不存在")
+    return file_response(
+        path, Path(artifact.file.path).name, request.headers.get("range")
+    )
 
 
 @router.get("/apps/{app_id}/visibility")

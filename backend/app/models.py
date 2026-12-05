@@ -93,6 +93,8 @@ class App(Base, TimestampMixin):
     developer: Mapped[str | None] = mapped_column(String(255), index=True)
     category: Mapped[str | None] = mapped_column(String(64), index=True)
     description: Mapped[str | None] = mapped_column(Text)
+    install_guide: Mapped[str | None] = mapped_column(Text)
+    screenshots: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     icon_path: Mapped[str | None] = mapped_column(String(512))
     latest_version_label: Mapped[str | None] = mapped_column(String(64))
     merged_into_id: Mapped[int | None] = mapped_column(ForeignKey("apps.id"))
@@ -225,6 +227,19 @@ class Operation(Base):
     status: Mapped[str] = mapped_column(String(16), default="success")
     message: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AppShare(Base, TimestampMixin):
+    __tablename__ = "app_shares"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    app_id: Mapped[int] = mapped_column(
+        ForeignKey("apps.id", ondelete="CASCADE"), index=True
+    )
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ShareLink(Base, TimestampMixin):

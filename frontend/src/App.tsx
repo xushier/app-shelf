@@ -9,6 +9,7 @@ import { AppLayout } from "@/components/layout";
 import { LoginPage } from "@/pages/login";
 import { SetupPage } from "@/pages/setup";
 import { PublicSharePage } from "@/pages/share";
+import { PublicAppPage } from "@/pages/public-app";
 import { LibraryPage } from "@/pages/library";
 import { AppDetailPage } from "@/pages/app-detail";
 import { JobsPage } from "@/pages/jobs";
@@ -38,6 +39,7 @@ function AppRoutes() {
       <Route path="/setup" element={<SetupPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/share/:token" element={<PublicSharePage />} />
+      <Route path="/s/:token" element={<PublicAppPage />} />
       <Route element={<RequireAuth />}>
         <Route element={<AppLayout />}>
           <Route index element={<LibraryPage />} />

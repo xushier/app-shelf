@@ -108,6 +108,7 @@ def app_list_item(app: App) -> dict:
         "name": app.name,
         "developer": app.developer,
         "category": app.category,
+        "description": app.description,
         "icon_url": icon_url(app),
         "latest_version": app.latest_version_label,
         "artifact_count": len(active),
@@ -120,18 +121,34 @@ def app_list_item(app: App) -> dict:
     }
 
 
-def app_detail(db: Session, app: App) -> dict:
+def app_detail(db: Session, app: App, public_token: str | None = None) -> dict:
     active = sorted(
         [item for item in app.artifacts if item.status != "trashed"],
         key=lambda item: (item.category, item.platform or "", item.version_label or ""),
     )
+    artifacts = []
+    for item in active:
+        data = artifact_out(db, item, include_preview=True)
+        if public_token and data["download_url"]:
+            data["download_url"] = (
+                f"/api/public/apps/{public_token}/download/{item.id}"
+            )
+        artifacts.append(data)
     return {
         "id": app.id,
         "name": app.name,
         "developer": app.developer,
         "category": app.category,
         "description": app.description,
-        "icon_url": icon_url(app),
+        "install_guide": app.install_guide,
+        "screenshots": [
+            value for value in (app.screenshots or []) if isinstance(value, str) and value
+        ],
+        "icon_url": (
+            f"/api/public/apps/{public_token}/icon"
+            if public_token and app.icon_path
+            else icon_url(app)
+        ),
         "latest_version": app.latest_version_label,
         "tags": [
             {"id": tag.id, "name": tag.name, "color": tag.color} for tag in app.tags
@@ -148,7 +165,7 @@ def app_detail(db: Session, app: App) -> dict:
                 app.versions, key=lambda item: item.sort_key, reverse=True
             )
         ],
-        "artifacts": [artifact_out(db, item, include_preview=True) for item in active],
+        "artifacts": artifacts,
         "created_at": app.created_at,
         "updated_at": app.updated_at,
     }

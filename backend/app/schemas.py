@@ -145,6 +145,7 @@ class AppListItem(BaseModel):
     name: str
     developer: str | None = None
     category: str | None = None
+    description: str | None = None
     icon_url: str | None = None
     latest_version: str | None = None
     artifact_count: int = 0
@@ -212,6 +213,8 @@ class AppDetail(BaseModel):
     developer: str | None = None
     category: str | None = None
     description: str | None = None
+    install_guide: str | None = None
+    screenshots: list[str] = Field(default_factory=list)
     icon_url: str | None = None
     latest_version: str | None = None
     tags: list[TagOut] = Field(default_factory=list)
@@ -226,7 +229,14 @@ class AppUpdate(BaseModel):
     developer: str | None = None
     category: str | None = None
     description: str | None = None
+    install_guide: str | None = None
+    screenshots: list[str] | None = None
     tags: list[str] | None = None
+
+
+class AppShareOut(BaseModel):
+    token: str
+    url: str
 
 
 class ArtifactUpdate(BaseModel):

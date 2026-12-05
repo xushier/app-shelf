@@ -45,8 +45,28 @@ def get_db():
         db.close()
 
 
+def _ensure_columns() -> None:
+    """为没有迁移工具的旧库补充新增列。"""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    if "apps" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("apps")}
+    statements = []
+    if "screenshots" not in columns:
+        statements.append("ALTER TABLE apps ADD COLUMN screenshots JSON")
+    if "install_guide" not in columns:
+        statements.append("ALTER TABLE apps ADD COLUMN install_guide TEXT")
+    if statements:
+        with engine.begin() as connection:
+            for statement in statements:
+                connection.execute(text(statement))
+
+
 def init_db() -> None:
     from app import models  # noqa: F401
 
     settings.ensure_dirs()
     Base.metadata.create_all(bind=engine)
+    _ensure_columns()
