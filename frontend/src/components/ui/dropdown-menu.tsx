@@ -28,19 +28,26 @@ DropdownMenuContent.displayName = "DropdownMenuContent";
 const DropdownMenuItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Item>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & { checked?: boolean }
->(({ className, children, checked, ...props }, ref) => (
+>(({ className, children, checked, asChild, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
+    asChild={asChild}
     className={cn(
       "relative flex cursor-pointer select-none items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none transition-colors focus:bg-accent focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
       className
     )}
     {...props}
   >
-    <span className="flex h-4 w-4 items-center justify-center">
-      {checked ? <Check className="h-3.5 w-3.5" /> : null}
-    </span>
-    {children}
+    {asChild ? (
+      children
+    ) : (
+      <>
+        <span className="flex h-4 w-4 items-center justify-center">
+          {checked ? <Check className="h-3.5 w-3.5" /> : null}
+        </span>
+        {children}
+      </>
+    )}
   </DropdownMenuPrimitive.Item>
 ));
 DropdownMenuItem.displayName = "DropdownMenuItem";

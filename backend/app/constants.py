@@ -151,6 +151,7 @@ SUPPORTED_EXTENSIONS = {
     ".deb",
     ".rpm",
     ".appimage",
+    ".fpk",
 }
 
 SETTING_KEYS = {

@@ -8,6 +8,7 @@ __pycache__/
 
 # 本地数据与数据库
 data/
+测试软件/
 backend/data/
 *.db
 *.db-wal

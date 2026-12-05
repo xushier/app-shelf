@@ -17,6 +17,7 @@ from app.models import App, Artifact, FileEntry, Source, Version
 from app.services import naming
 from app.services.parsers import parse_file
 from app.services.parsers.filename import clean_product_name
+from app.services.parsers.registry import PARSER_VERSION
 from app.services.storage import (
     MANAGED_DIRS,
     guess_mime,
@@ -151,21 +152,29 @@ def save_icon(app: App, data: bytes, ext: str) -> str | None:
     digest = hashlib.sha256(data).hexdigest()[:16]
     folder = settings.icon_dir / str(app.id)
     folder.mkdir(parents=True, exist_ok=True)
-    ext = ext.lstrip(".").lower() or "ico"
-    if ext == "ico":
+    ext = ext.lstrip(".").lower() or "png"
+    if ext == "png":
+        target = folder / f"{digest}.png"
+        target.write_bytes(data)
+        return f"{app.id}/{target.name}"
+    if ext in {"ico", "webp", "jpg", "jpeg", "bmp", "gif", "icns", "tiff"}:
         try:
             from io import BytesIO
 
             from PIL import Image
 
             image = Image.open(BytesIO(data))
+            image.load()
+            if getattr(image, "is_animated", False):
+                image.seek(0)
             image = image.convert("RGBA")
             image.thumbnail((256, 256))
             target = folder / f"{digest}.png"
             image.save(target, format="PNG")
             return f"{app.id}/{target.name}"
         except Exception:  # noqa: BLE001
-            pass
+            if ext not in {"ico", "webp"}:
+                return None
     target = folder / f"{digest}.{ext}"
     target.write_bytes(data)
     return f"{app.id}/{target.name}"
@@ -190,6 +199,7 @@ def ingest_file(
         and existing.size == stat.st_size
         and abs(existing.mtime - stat.st_mtime) < 0.001
         and existing.parse_status == "parsed"
+        and (existing.parse_metadata or {}).get("parser_version") == PARSER_VERSION
     ):
         return existing, None, "skipped"
 
@@ -238,16 +248,18 @@ def ingest_file(
     existing.parsed_at = datetime.now(timezone.utc)
     existing.sha256 = digest or existing.sha256
 
-    app = _get_or_create_app(db, result.product_name or path.stem, result.company, result.description)
-    if result.icon_bytes and not app.icon_path:
-        app.icon_path = save_icon(app, result.icon_bytes, result.icon_ext)
-
-    label = result.version
-    version = _get_or_create_version(db, app, label) if label else None
     artifact = db.scalar(
         select(Artifact).where(Artifact.file_id == existing.id, Artifact.status != "trashed")
     )
     if artifact is None:
+        app = _get_or_create_app(
+            db, result.product_name or path.stem, result.company, result.description
+        )
+        if result.icon_bytes and not app.icon_path:
+            app.icon_path = save_icon(app, result.icon_bytes, result.icon_ext)
+
+        label = result.version
+        version = _get_or_create_version(db, app, label) if label else None
         artifact = Artifact(
             app_id=app.id,
             version_id=version.id if version else None,
@@ -269,10 +281,47 @@ def ingest_file(
         preview = naming.preview(db, artifact)
         artifact.naming_dirty = preview["filename"] != path.name
     else:
-        artifact.version_id = artifact.version_id or (version.id if version else None)
-        artifact.version_label = artifact.version_label or label
-        artifact.status = "active"
+        app = artifact.app
+        incoming_name = clean_product_name(result.product_name or path.stem)
+        active_count = sum(1 for item in app.artifacts if item.status != "trashed")
+        if (
+            artifact.recognized_by == "auto"
+            and incoming_name
+            and normalize_name(incoming_name) != normalize_name(app.name)
+            and active_count == 1
+            and result.confidence >= max(artifact.confidence, 0.65)
+        ):
+            new_app = _get_or_create_app(
+                db, result.product_name or path.stem, result.company, result.description
+            )
+            if new_app.id != app.id:
+                old_app = app
+                artifact.app = new_app
+                artifact.version = None
+                app = new_app
+                db.flush()
+                remaining = db.scalar(
+                    select(func.count(Artifact.id)).where(Artifact.app_id == old_app.id)
+                )
+                if not remaining:
+                    db.delete(old_app)
+                    db.flush()
+
+        if artifact.recognized_by == "auto":
+            artifact.category = result.category_hint or artifact.category
+            artifact.platform = result.platform or artifact.platform
+            artifact.arch = result.arch or artifact.arch
+            artifact.confidence = max(artifact.confidence, result.confidence)
+            artifact.version_label = result.version or artifact.version_label
         artifact.extra = {**artifact.extra, **result.extra}
+        if result.icon_bytes and (
+            not app.icon_path or not (settings.icon_dir / app.icon_path).exists()
+        ):
+            app.icon_path = save_icon(app, result.icon_bytes, result.icon_ext)
+        label = result.version or artifact.version_label
+        version = _get_or_create_version(db, app, label) if label else None
+        artifact.version_id = version.id if version else artifact.version_id
+        artifact.status = "active"
 
     db.commit()
     return existing, artifact, "imported"

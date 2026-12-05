@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -220,7 +221,7 @@ def app_icon(
         raise HTTPException(status_code=404, detail="图标不存在")
     if not path.exists():
         raise HTTPException(status_code=404, detail="图标不存在")
-    media = "image/png" if path.suffix == ".png" else "image/x-icon"
+    media = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     return FileResponse(path, media_type=media, headers={"Cache-Control": "max-age=3600"})
 
 

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import re
 import struct
 from pathlib import Path
 
 from app.services.parsers.base import BaseParser, ParseResult
+from app.services.parsers.filename import clean_product_name
 
 
 def _decode(value: bytes | str | None) -> str | None:
@@ -26,7 +28,10 @@ class ExeParser(BaseParser):
         except ImportError:
             return None
         try:
-            pe = pefile.PE(str(path), fast_load=False)
+            pe = pefile.PE(str(path), fast_load=True)
+            pe.parse_data_directories(
+                directories=[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_RESOURCE"]]
+            )
         except Exception:
             return None
 
@@ -43,13 +48,61 @@ class ExeParser(BaseParser):
         except Exception:
             pass
 
-        product = values.get("ProductName") or values.get("FileDescription")
+        def valid(value: str | None) -> str | None:
+            if not value:
+                return None
+            value = value.strip()
+            if not value or value.lower() in {
+                "setup",
+                "installer",
+                "installation",
+                "install",
+                "setup wizard",
+                "安装程序",
+                "安装向导",
+                "应用程序",
+            }:
+                return None
+            if len(value) > 60 or value.count(" ") > 7 or value.endswith("."):
+                return None
+            # 版本信息里常见的尾部噪声：Setup / Installer / 架构
+            value = re.sub(
+                r"(?i)(?<![A-Za-z0-9])[._-]?"
+                r"(?:setup|installer|installation|install|"
+                r"x64|x86|arm64|amd64|x86[_-]64)$",
+                "",
+                value,
+            ).strip(" ._-")
+            # OppoConnectSetup -> OppoConnect
+            value = re.sub(
+                r"(?i)(?<=[A-Za-z0-9])(?:setup|installer|install)$", "", value
+            ).strip(" ._-")
+            return value or None
+
+        product = valid(values.get("ProductName")) or valid(values.get("FileDescription"))
         company = values.get("CompanyName")
         version = (
             values.get("ProductVersion")
             or values.get("FileVersion")
             or values.get("OriginalFilename")
         )
+        # 7-Zip 自解压外壳的版本号属于外壳，不是产品版本
+        stub = f"{values.get('InternalName', '')} {values.get('OriginalFilename', '')}".lower()
+        if "sfx" in stub or "7zs" in stub:
+            version = None
+            if product:
+                normalized_product = re.sub(r"[^0-9a-z]+", "", product.lower())
+                normalized_file = re.sub(r"[^0-9a-z]+", "", path.stem.lower())
+                if normalized_product not in normalized_file:
+                    product = None
+        if product:
+            file_product = clean_product_name(path.stem)
+            if (
+                file_product
+                and file_product.lower().startswith(product.lower())
+                and file_product[len(product) : len(product) + 1].isdigit()
+            ):
+                product = file_product
         icon_bytes, icon_ext = self._extract_icon(pe)
         pe.close()
 
@@ -84,20 +137,37 @@ class ExeParser(BaseParser):
             raw = pe.get_data(best.OffsetToData, best.Size)
             if raw.startswith(b"\x89PNG\r\n\x1a\n"):
                 return raw, "png"
-            width = best.wWidth or 256
-            height = best.wHeight or 256
-            header = struct.pack("<HHH", 0, 1, 1)
-            entry = struct.pack(
-                "<BBBBHHII",
-                width if width < 256 else 0,
-                height if height < 256 else 0,
-                0,
-                0,
-                1,
-                best.wBitCount or 32,
-                len(raw),
-                22,
-            )
-            return header + entry + raw, "ico"
+            icon = self._wrap_dib(raw)
+            return icon, "ico"
         except Exception:
             return None, "ico"
+
+    @staticmethod
+    def _wrap_dib(raw: bytes) -> bytes | None:
+        """把 RT_ICON 中的 DIB 数据包装成可被 Pillow 读取的 ICO。"""
+        if len(raw) < 40:
+            return None
+        header_size = struct.unpack_from("<I", raw, 0)[0]
+        if header_size < 40:
+            return None
+        width, height = struct.unpack_from("<ii", raw, 4)
+        planes, bit_count = struct.unpack_from("<HH", raw, 12)
+        width = abs(width)
+        height = abs(height)
+        if height >= width * 2:
+            height //= 2
+        if width <= 0 or height <= 0:
+            return None
+        header = struct.pack("<HHH", 0, 1, 1)
+        entry = struct.pack(
+            "<BBBBHHII",
+            width if width < 256 else 0,
+            height if height < 256 else 0,
+            0,
+            0,
+            planes or 1,
+            bit_count or 32,
+            len(raw),
+            22,
+        )
+        return header + entry + raw
