@@ -228,7 +228,11 @@ export function AppShowcase({
         {groups.length === 0 ? (
           <p className="px-5 pb-6 text-sm text-muted-foreground">暂无可下载的文件或链接。</p>
         ) : (
-          <Tabs defaultValue={groups[0].category} key={app.id} className="px-5 pb-5">
+          <Tabs
+            defaultValue={groups[0].category}
+            key={groups.map((group) => group.category).join("-")}
+            className="px-5 pb-5"
+          >
             <TabsList className="flex h-auto w-full flex-wrap justify-start">
               {groups.map((group) => (
                 <TabsTrigger key={group.category} value={group.category} className="gap-1.5">
