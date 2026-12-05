@@ -182,7 +182,7 @@ export function LibraryPage() {
           <div className="mb-2 hidden px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground lg:block">
             软件分类
           </div>
-          <div className="-mx-4 flex gap-1 overflow-x-auto px-4 pb-1 lg:mx-0 lg:block lg:space-y-0.5 lg:overflow-visible lg:px-0">
+          <div className="flex flex-wrap gap-1 pb-1 lg:block lg:space-y-0.5">
             <CategoryButton
               active={!appCategory}
               label="全部应用"

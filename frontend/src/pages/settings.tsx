@@ -367,6 +367,65 @@ function StorageTab({ form, setForm }: { form: SettingsForm; setForm: SetForm })
     }
   }
 
+  function sourceActions(source: Source) {
+    return (
+      <div className="flex items-center justify-end gap-1">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="扫描来源"
+          disabled={scanning !== null}
+          onClick={() => void triggerScan("source", source.id)}
+        >
+          <ScanLine className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="编辑来源"
+          onClick={() => setSourceDialog({ source })}
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          title="删除来源"
+          onClick={() => setDeleteSource(source)}
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    );
+  }
+
+  function sourceToggles(source: Source) {
+    return (
+      <div className="flex flex-wrap gap-3 text-xs">
+        <label className="flex items-center gap-1.5">
+          <Checkbox
+            checked={source.auto_rename}
+            disabled={busySource === source.id}
+            onCheckedChange={(checked) =>
+              void updateSource(source, { auto_rename: checked === true })
+            }
+          />
+          重命名
+        </label>
+        <label className="flex items-center gap-1.5">
+          <Checkbox
+            checked={source.auto_organize}
+            disabled={busySource === source.id}
+            onCheckedChange={(checked) =>
+              void updateSource(source, { auto_organize: checked === true })
+            }
+          />
+          整理
+        </label>
+      </div>
+    );
+  }
+
   return (
     <div className="grid gap-4">
       <div className="grid gap-4 lg:grid-cols-3">
@@ -508,7 +567,58 @@ function StorageTab({ form, setForm }: { form: SettingsForm; setForm: SetForm })
               />
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <div className="divide-y md:hidden">
+                {sources.map((source) => (
+                  <div key={source.id} className="grid gap-2 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-sm font-medium">{source.name}</span>
+                          {!source.exists ? (
+                            <Badge variant="destructive">目录不存在</Badge>
+                          ) : null}
+                        </div>
+                        <div
+                          className="truncate font-mono text-[10px] text-muted-foreground"
+                          title={source.path}
+                        >
+                          {source.path === "." ? "（挂载根目录）" : source.path}
+                        </div>
+                      </div>
+                      {source.is_active ? (
+                        <Badge variant="success">已启用</Badge>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          disabled={busySource === source.id}
+                          onClick={() => void updateSource(source, { is_active: true })}
+                        >
+                          启用
+                        </Button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge variant={source.inbox_in_sync ? "warning" : "muted"}>
+                        inbox {source.inbox_in_sync ? "同步" : "不同步"}
+                      </Badge>
+                      <Badge variant={source.library_in_sync ? "warning" : "muted"}>
+                        Z {source.library_in_sync ? "同步" : "不同步"}
+                      </Badge>
+                    </div>
+                    {sourceToggles(source)}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                      <span>
+                        置信度 {percent(source.confidence_threshold)} · 最近扫描{" "}
+                        {formatRelative(source.last_scan_at)}
+                      </span>
+                      {sourceActions(source)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
               <table className="table-dense w-full min-w-[960px]">
                 <thead>
                   <tr>
@@ -616,7 +726,8 @@ function StorageTab({ form, setForm }: { form: SettingsForm; setForm: SetForm })
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -882,7 +993,33 @@ function NamingTab({
           </Button>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
+          <div className="grid gap-3 p-4 md:hidden">
+            {CATEGORY_KEYS.map((key) => (
+              <div key={key} className="grid gap-2 rounded-lg border p-3">
+                <div className="text-xs font-medium">
+                  {CATEGORY_LABELS[key]}
+                  <span className="ml-1 font-mono text-[10px] text-muted-foreground">{key}</span>
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-[11px] text-muted-foreground">文件名模板</Label>
+                  <Input
+                    value={form.naming_templates[key] ?? ""}
+                    onChange={(event) => updateTemplate("naming_templates", key, event.target.value)}
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+                <div className="grid gap-1">
+                  <Label className="text-[11px] text-muted-foreground">目录模板</Label>
+                  <Input
+                    value={form.dir_templates[key] ?? ""}
+                    onChange={(event) => updateTemplate("dir_templates", key, event.target.value)}
+                    className="h-8 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden overflow-x-auto md:block">
             <table className="table-dense w-full min-w-[760px]">
               <thead>
                 <tr>
@@ -1185,7 +1322,68 @@ function UsersTab({ permissionLabels }: { permissionLabels: Record<string, strin
               <EmptyState title="暂无用户" />
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <div className="divide-y md:hidden">
+                {usersQuery.data.map((item) => {
+                  const enabledPermissions = Object.entries(item.permissions || {})
+                    .filter(([, value]) => value)
+                    .map(([key]) => permissionLabels[key] || key);
+                  return (
+                    <div key={item.id} className="grid gap-2 p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="truncate text-sm font-medium">{item.username}</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            创建于 {formatDate(item.created_at)}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <Badge variant={item.role === "admin" ? "default" : "muted"}>
+                            {item.role === "admin" ? "管理员" : "普通用户"}
+                          </Badge>
+                          <Badge variant={item.is_active ? "success" : "destructive"}>
+                            {item.is_active ? "启用" : "禁用"}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {item.role === "admin" ? (
+                          <Badge variant="outline">全部权限</Badge>
+                        ) : enabledPermissions.length ? (
+                          enabledPermissions.slice(0, 8).map((label) => (
+                            <Badge key={label} variant="muted">{label}</Badge>
+                          ))
+                        ) : (
+                          <span className="text-xs text-muted-foreground">仅浏览</span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <span>最近登录 {formatRelative(item.last_login_at)}</span>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setDialogUser({ user: item })}
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> 编辑
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive"
+                            title={item.id === currentUser?.id ? "不能删除当前账号" : "删除用户"}
+                            disabled={item.id === currentUser?.id}
+                            onClick={() => setDeleteUser(item)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" /> 删除
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
               <table className="table-dense w-full min-w-[820px]">
                 <thead>
                   <tr>
@@ -1262,7 +1460,8 @@ function UsersTab({ permissionLabels }: { permissionLabels: Record<string, strin
                   })}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -1568,7 +1767,76 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
               />
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <div className="divide-y md:hidden">
+                {linksQuery.data.map((link) => (
+                  <div key={link.id} className="grid gap-2 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-medium">{link.name}</div>
+                        <div
+                          className="truncate font-mono text-[10px] text-muted-foreground"
+                          title={link.url}
+                        >
+                          {link.url}
+                        </div>
+                        {link.last_version ? (
+                          <div className="text-[10px] text-muted-foreground">
+                            最新：{link.last_version}
+                          </div>
+                        ) : null}
+                      </div>
+                      <Checkbox
+                        checked={link.enabled}
+                        disabled={busyId === link.id}
+                        onCheckedChange={(checked) => void toggleLink(link, checked === true)}
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                      <Badge variant="outline">{link.mode === "json" ? "JSON" : "直链"}</Badge>
+                      <span>
+                        {CATEGORY_LABELS[link.category] || link.category}
+                        {link.platform
+                          ? ` · ${PLATFORM_LABELS[link.platform] || link.platform}`
+                          : ""}
+                      </span>
+                      <span>{link.interval_minutes} 分钟</span>
+                      <span>最近检查 {formatRelative(link.last_checked_at)}</span>
+                    </div>
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busyId === link.id}
+                        onClick={() => void checkLink(link)}
+                      >
+                        {busyId === link.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        检查
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setLinkDialog({ link })}
+                      >
+                        <Pencil className="h-3.5 w-3.5" /> 编辑
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive"
+                        onClick={() => setDeleteLink(link)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> 删除
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
               <table className="table-dense w-full min-w-[900px]">
                 <thead>
                   <tr>
@@ -1650,7 +1918,8 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
@@ -1670,7 +1939,43 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
               <EmptyState title="回收站为空" description="删除的产物会先进入回收站，可按保留策略清理。" />
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+              <div className="divide-y md:hidden">
+                {trashQuery.data.map((item) => (
+                  <div key={item.id} className="grid gap-2 p-3">
+                    <div className="min-w-0">
+                      <div className="break-all text-sm">{item.name}</div>
+                      <div className="break-all font-mono text-[10px] text-muted-foreground">
+                        {item.path || "—"}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                      <span>{item.app_name || "—"}</span>
+                      <span>{formatBytes(item.size)}</span>
+                      <span>{formatDate(item.deleted_at)}</span>
+                    </div>
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busyId === item.id}
+                        onClick={() => void restore(item)}
+                      >
+                        恢复
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-destructive"
+                        onClick={() => setPurgeItem(item)}
+                      >
+                        彻底删除
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
               <table className="table-dense w-full min-w-[720px]">
                 <thead>
                   <tr>
@@ -1719,7 +2024,8 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
                   ))}
                 </tbody>
               </table>
-            </div>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>

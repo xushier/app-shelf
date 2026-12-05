@@ -76,7 +76,70 @@ export function JobsPage() {
             />
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+            <div className="divide-y md:hidden">
+              {data.items.map((job) => {
+                const duration = jobDuration(job);
+                return (
+                  <div key={job.id} className="grid gap-2 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-medium">
+                            {JOB_TYPE_LABELS[job.type] || job.type}
+                          </span>
+                          <Badge variant={STATUS_VARIANT[job.status] || "muted"}>
+                            {JOB_STATUS_LABELS[job.status] || job.status}
+                          </Badge>
+                          {job.attempts > 1 ? (
+                            <span className="text-[10px] text-muted-foreground">
+                              第 {job.attempts} 次
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
+                          #{job.id} ·{" "}
+                          {Object.entries(job.payload || {})
+                            .map(([key, value]) => `${key}=${String(value)}`)
+                            .join(" ") || "—"}
+                        </div>
+                      </div>
+                      {job.status === "pending" ? (
+                        <Button variant="ghost" size="icon-sm" onClick={() => void cancel(job)}>
+                          <XCircle className="h-4 w-4" />
+                        </Button>
+                      ) : null}
+                    </div>
+                    {job.total > 0 ? (
+                      <div className="flex items-center gap-2">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                          <div
+                            className="h-full rounded-full bg-primary"
+                            style={{ width: `${Math.min(100, (job.progress / job.total) * 100)}%` }}
+                          />
+                        </div>
+                        <span className="text-[10px] text-muted-foreground">
+                          {job.progress}/{job.total}
+                        </span>
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                      <span>{formatRelative(job.created_at)}</span>
+                      <span>耗时 {duration}</span>
+                    </div>
+                    <div
+                      className={cn(
+                        "break-words text-[11px]",
+                        job.error ? "text-destructive" : "text-muted-foreground"
+                      )}
+                    >
+                      {job.error || summarize(job)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden overflow-x-auto md:block">
             <table className="table-dense w-full min-w-[820px]">
               <thead>
                 <tr>
@@ -92,19 +155,7 @@ export function JobsPage() {
               </thead>
               <tbody>
                 {data.items.map((job) => {
-                  const duration =
-                    job.started_at && job.finished_at
-                      ? `${Math.max(
-                          0,
-                          Math.round(
-                            (new Date(job.finished_at).getTime() -
-                              new Date(job.started_at).getTime()) /
-                              1000
-                          )
-                        )}s`
-                      : job.status === "running"
-                        ? "运行中"
-                        : "—";
+                  const duration = jobDuration(job);
                   return (
                     <tr key={job.id}>
                       <td className="font-mono text-xs text-muted-foreground">{job.id}</td>
@@ -171,11 +222,25 @@ export function JobsPage() {
                 })}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </Card>
     </div>
   );
+}
+
+function jobDuration(job: Job): string {
+  if (job.started_at && job.finished_at) {
+    const seconds = Math.max(
+      0,
+      Math.round(
+        (new Date(job.finished_at).getTime() - new Date(job.started_at).getTime()) / 1000
+      )
+    );
+    return `${seconds}s`;
+  }
+  return job.status === "running" ? "运行中" : "—";
 }
 
 function summarize(job: Job): string {

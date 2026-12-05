@@ -192,7 +192,7 @@ export function AppDetailPage() {
   }
 
   return (
-    <div className="page-container">
+    <div>
       <AppShowcase
         app={app}
         backHref="/"
