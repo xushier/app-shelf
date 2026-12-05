@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Download,
   ExternalLink,
   FolderInput,
   MoreHorizontal,
   Pencil,
+  ScanSearch,
   Share2,
   Sparkles,
   Trash2,
@@ -16,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
@@ -55,12 +57,15 @@ type DialogState =
   | { type: "share-page" }
   | { type: "ai"; artifact: Artifact; suggestion?: Record<string, unknown> }
   | { type: "delete"; artifact: Artifact }
+  | { type: "reparse-app" }
+  | { type: "delete-app" }
   | null;
 
 export function AppDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [previewing, setPreviewing] = useState(false);
 
@@ -198,6 +203,8 @@ export function AppDetailPage() {
         backHref="/"
         onEditApp={canEdit ? () => setDialog({ type: "edit-app" }) : undefined}
         onSharePage={() => setDialog({ type: "share-page" })}
+        onReparseApp={canEdit ? () => setDialog({ type: "reparse-app" }) : undefined}
+        onDeleteApp={canDelete ? () => setDialog({ type: "delete-app" }) : undefined}
         renderArtifactMenu={renderArtifactMenu}
       />
 
@@ -265,6 +272,29 @@ export function AppDetailPage() {
           onDeleted={() => {
             setDialog(null);
             void refetch();
+          }}
+        />
+      ) : null}
+
+      {dialog?.type === "reparse-app" ? (
+        <ReparseAppDialog
+          app={app}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null);
+            void refetch();
+          }}
+        />
+      ) : null}
+
+      {dialog?.type === "delete-app" ? (
+        <DeleteAppDialog
+          app={app}
+          onClose={() => setDialog(null)}
+          onDeleted={async () => {
+            await queryClient.invalidateQueries({ queryKey: ["apps"] });
+            await queryClient.invalidateQueries({ queryKey: ["facets"] });
+            navigate("/", { replace: true });
           }}
         />
       ) : null}
@@ -582,8 +612,7 @@ function EditArtifactDialog({
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-1.5">
             <Label>类别</Label>
-            <select
-              className="h-9 rounded-md border bg-background px-2 text-sm"
+            <Select
               value={form.category}
               onChange={(event) => set("category", event.target.value)}
             >
@@ -592,7 +621,7 @@ function EditArtifactDialog({
                   <option key={item.value} value={item.value}>{item.label}</option>
                 )
               )}
-            </select>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <Label>版本</Label>
@@ -600,8 +629,7 @@ function EditArtifactDialog({
           </div>
           <div className="grid gap-1.5">
             <Label>平台</Label>
-            <select
-              className="h-9 rounded-md border bg-background px-2 text-sm"
+            <Select
               value={form.platform}
               onChange={(event) => set("platform", event.target.value)}
             >
@@ -611,12 +639,11 @@ function EditArtifactDialog({
                   <option key={item.value} value={item.value}>{item.label}</option>
                 )
               )}
-            </select>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <Label>架构</Label>
-            <select
-              className="h-9 rounded-md border bg-background px-2 text-sm"
+            <Select
               value={form.arch}
               onChange={(event) => set("arch", event.target.value)}
             >
@@ -624,7 +651,7 @@ function EditArtifactDialog({
               {(meta?.archs || []).map((item) => (
                 <option key={item} value={item}>{item}</option>
               ))}
-            </select>
+            </Select>
           </div>
           <div className="grid gap-1.5">
             <Label>项目名（插件/皮肤）</Label>
@@ -882,6 +909,136 @@ function DeleteDialog({
           <Button variant="outline" onClick={onClose}>取消</Button>
           <Button variant="destructive" onClick={remove} disabled={busy}>
             <Trash2 className="h-3.5 w-3.5" /> 移入回收站
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReparseAppDialog({
+  app,
+  onClose,
+  onDone,
+}: {
+  app: AppDetail;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const candidates = app.artifacts.filter(
+    (item) => item.entry_type === "file" && item.status === "active" && item.file
+  );
+  const [artifactId, setArtifactId] = useState(String(candidates[0]?.id ?? ""));
+  const [busy, setBusy] = useState(false);
+
+  async function run() {
+    if (!artifactId) return;
+    setBusy(true);
+    try {
+      const result = await post<{ message: string }>(`/apps/${app.id}/reparse`, {
+        artifact_id: Number(artifactId),
+      });
+      toast.success(result.message);
+      onDone();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重新识别失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <ScanSearch className="h-4 w-4" /> 重新识别软件信息
+          </DialogTitle>
+          <DialogDescription>
+            选择一个安装包重新读取名称、版本、平台与图标，识别结果会覆盖对应字段。
+          </DialogDescription>
+        </DialogHeader>
+        {candidates.length > 0 ? (
+          <div className="grid gap-2">
+            <Label>用于识别的安装包</Label>
+            <Select
+              value={artifactId}
+              onChange={(event) => setArtifactId(event.target.value)}
+            >
+              {candidates.map((artifact) => (
+                <option key={artifact.id} value={artifact.id}>
+                  {artifact.display_name || artifact.file?.path}
+                </option>
+              ))}
+            </Select>
+            <p className="text-[11px] text-muted-foreground">
+              即使之后删除全部下载资源，软件名称、图标与介绍仍会保留。
+            </p>
+          </div>
+        ) : (
+          <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+            暂无可用于识别的安装包文件。请先上传或保留至少一个安装包。
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>取消</Button>
+          <Button onClick={run} disabled={busy || !artifactId}>
+            {busy ? "识别中…" : "开始识别"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DeleteAppDialog({
+  app,
+  onClose,
+  onDeleted,
+}: {
+  app: AppDetail;
+  onClose: () => void;
+  onDeleted: () => Promise<void> | void;
+}) {
+  const activeArtifacts = app.artifacts.filter((item) => item.status !== "trashed");
+  const blocked = activeArtifacts.length > 0;
+  const [busy, setBusy] = useState(false);
+
+  async function remove() {
+    setBusy(true);
+    try {
+      const result = await del<{ message: string }>(`/apps/${app.id}`);
+      toast.success(result.message);
+      await onDeleted();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "删除失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>删除「{app.name}」？</DialogTitle>
+          <DialogDescription>
+            将删除软件页、图标与其他信息，此操作不可撤销。
+          </DialogDescription>
+        </DialogHeader>
+        {blocked ? (
+          <p className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-400">
+            下载区还有 {activeArtifacts.length} 个资源，请先在下载区删除全部资源后再删除软件。
+          </p>
+        ) : (
+          <p className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
+            下载区已无资源，软件名称、图标等信息将一并移除。回收站中的相关文件会自动清理。
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>取消</Button>
+          <Button variant="destructive" onClick={remove} disabled={busy || blocked}>
+            <Trash2 className="h-3.5 w-3.5" /> 确认删除
           </Button>
         </DialogFooter>
       </DialogContent>

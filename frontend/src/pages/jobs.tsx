@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { Select } from "@/components/ui/select";
 import { EmptyState, LoadingScreen } from "@/components/common";
 import { api, post } from "@/lib/api";
 import { JOB_STATUS_LABELS, JOB_TYPE_LABELS, formatDate, formatRelative } from "@/lib/format";
@@ -48,16 +49,15 @@ export function JobsPage() {
           <p className="text-xs text-muted-foreground">扫描、解析、重命名与整理任务</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <select
+          <Select
             value={statusFilter}
             onChange={(event) => setStatusFilter(event.target.value)}
-            className="h-8 rounded-md border bg-background px-2 text-xs"
           >
             <option value="">全部状态</option>
             {Object.entries(JOB_STATUS_LABELS).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
-          </select>
+          </Select>
           <Button variant="outline" size="sm" onClick={() => void refetch()}>
             <RefreshCw className={cn("h-3.5 w-3.5", isFetching && "animate-spin")} /> 刷新
           </Button>

@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -78,8 +79,6 @@ interface SettingsForm {
   system: Record<string, unknown>;
 }
 
-const SELECT_CLASS =
-  "h-9 rounded-md border border-input bg-background px-2 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS);
 const PLATFORM_KEYS = Object.keys(PLATFORM_LABELS);
 
@@ -1150,15 +1149,14 @@ function AITab({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="ai-protocol">协议</Label>
-              <select
+              <Select
                 id="ai-protocol"
-                className={SELECT_CLASS}
                 value={form.ai.protocol}
                 onChange={(event) => updateAI({ protocol: event.target.value })}
               >
                 <option value="openai">OpenAI 兼容</option>
                 <option value="anthropic">Anthropic 兼容</option>
-              </select>
+              </Select>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="ai-model">模型</Label>
@@ -1588,15 +1586,14 @@ function UserDialog({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="user-role">角色</Label>
-              <select
+              <Select
                 id="user-role"
-                className={SELECT_CLASS}
                 value={role}
                 onChange={(event) => setRole(event.target.value)}
               >
                 <option value="user">普通用户</option>
                 <option value="admin">管理员</option>
-              </select>
+              </Select>
             </div>
             <label className="flex items-center gap-2 self-end pb-2 text-xs">
               <Checkbox
@@ -2231,34 +2228,31 @@ function LinkDialog({
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="grid gap-1.5">
               <Label htmlFor="link-mode">模式</Label>
-              <select
+              <Select
                 id="link-mode"
-                className={SELECT_CLASS}
                 value={form.mode}
                 onChange={(event) => setForm((prev) => ({ ...prev, mode: event.target.value }))}
               >
                 <option value="direct">直链</option>
                 <option value="json">JSON 接口</option>
-              </select>
+              </Select>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="link-category">类别</Label>
-              <select
+              <Select
                 id="link-category"
-                className={SELECT_CLASS}
                 value={form.category}
                 onChange={(event) => setForm((prev) => ({ ...prev, category: event.target.value }))}
               >
                 {categoryOptions.map((item) => (
                   <option key={item.value} value={item.value}>{item.label}</option>
                 ))}
-              </select>
+              </Select>
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="link-platform">平台</Label>
-              <select
+              <Select
                 id="link-platform"
-                className={SELECT_CLASS}
                 value={form.platform}
                 onChange={(event) => setForm((prev) => ({ ...prev, platform: event.target.value }))}
               >
@@ -2266,7 +2260,7 @@ function LinkDialog({
                 {platformOptions.map((item) => (
                   <option key={item.value} value={item.value}>{item.label}</option>
                 ))}
-              </select>
+              </Select>
             </div>
           </div>
 

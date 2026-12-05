@@ -17,11 +17,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { Select } from "@/components/ui/select";
 import { UploadDialog } from "@/components/upload-dialog";
 import { AppIcon, EmptyState, LoadingScreen } from "@/components/common";
 import { useAuth } from "@/components/auth";
 import { api, post } from "@/lib/api";
+import { CATEGORY_BADGE, PLATFORM_BADGE } from "@/lib/badge-colors";
 import { CATEGORY_LABELS, PLATFORM_LABELS, formatBytes, formatRelative } from "@/lib/format";
+import { useIconGradient } from "@/lib/icon-color";
 import type { AppFacets, AppListItem, Page } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -91,11 +94,11 @@ export function LibraryPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-7xl px-4 py-5 sm:px-6">
+    <div className="mx-auto w-full max-w-[1720px] px-3 py-4 sm:px-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">应用库</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h1 className="text-xl font-semibold tracking-tight">应用库</h1>
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {facets?.total ?? data?.total ?? 0} 款软件
             {appCategory ? " · 已按分类筛选" : ""}
           </p>
@@ -120,44 +123,41 @@ export function LibraryPage() {
         </div>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-72">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-64">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="搜索软件名称、开发商…"
-            className="h-9 pl-8"
+            className="h-9 rounded-full pl-8"
           />
         </div>
-        <select
+        <Select
           value={platform}
           onChange={(event) => update({ platform: event.target.value, page: null })}
-          className="h-9 rounded-md border bg-background px-2 text-xs"
         >
           {PLATFORM_OPTIONS.map((item) => (
             <option key={item.value} value={item.value}>{item.label}</option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           value={status}
           onChange={(event) => update({ status: event.target.value, page: null })}
-          className="h-9 rounded-md border bg-background px-2 text-xs"
         >
           <option value="">全部状态</option>
           <option value="low_confidence">待确认</option>
           <option value="missing">文件缺失</option>
-        </select>
-        <select
+        </Select>
+        <Select
           value={sort}
           onChange={(event) => update({ sort: event.target.value, page: null })}
-          className="h-9 rounded-md border bg-background px-2 text-xs"
         >
           <option value="name">按名称</option>
           <option value="updated">按更新时间</option>
           <option value="created">按加入时间</option>
-        </select>
-        <div className="ml-auto flex items-center rounded-md border p-0.5">
+        </Select>
+        <div className="ml-auto flex items-center rounded-full border p-0.5">
           <Button
             variant={view === "grid" ? "secondary" : "ghost"}
             size="icon-sm"
@@ -177,7 +177,7 @@ export function LibraryPage() {
         </div>
       </div>
 
-      <div className="mt-5 grid items-start gap-5 lg:grid-cols-[190px_minmax(0,1fr)]">
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-[176px_minmax(0,1fr)]">
         <aside className="lg:sticky lg:top-20">
           <div className="mb-2 hidden px-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground lg:block">
             软件分类
@@ -226,13 +226,13 @@ export function LibraryPage() {
               </CardContent>
             </Card>
           ) : view === "grid" ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {data.items.map((app) => (
                 <AppCard key={app.id} app={app} />
               ))}
             </div>
           ) : (
-            <Card>
+            <Card className="overflow-hidden">
               <div className="divide-y">
                 {data.items.map((app) => (
                   <AppRow key={app.id} app={app} />
@@ -298,9 +298,9 @@ function CategoryButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex shrink-0 items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors lg:w-full",
+        "flex shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-left text-xs transition-colors lg:w-full",
         active
-          ? "bg-primary text-primary-foreground"
+          ? "bg-primary text-primary-foreground shadow-sm"
           : "text-muted-foreground hover:bg-muted hover:text-foreground"
       )}
     >
@@ -315,20 +315,22 @@ function CategoryButton({
 }
 
 function AppCard({ app }: { app: AppListItem }) {
+  const gradient = useIconGradient(app.icon_url, app.name);
   return (
     <Link
       to={`/apps/${app.id}`}
-      className="group flex flex-col rounded-xl border bg-card p-4 transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+      style={{ backgroundImage: gradient.card }}
+      className="group flex flex-col rounded-xl border bg-card p-3 transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
     >
-      <div className="flex items-start gap-3">
+      <div className="flex items-start gap-2.5">
         <AppIcon
           src={app.icon_url}
           name={app.name}
-          className="h-14 w-14 shrink-0 rounded-xl border bg-background"
+          className="h-12 w-12 shrink-0 rounded-xl border bg-background"
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <h3 className="truncate text-sm font-semibold transition-colors group-hover:text-primary">
+            <h3 className="truncate text-[13px] font-semibold transition-colors group-hover:text-primary">
               {app.name}
             </h3>
             {app.low_confidence ? <Badge variant="warning">待确认</Badge> : null}
@@ -336,25 +338,29 @@ function AppCard({ app }: { app: AppListItem }) {
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
             {app.developer || "未知开发商"}
           </p>
-          <p className="mt-1 font-mono text-[11px] text-muted-foreground">
-            {app.latest_version ? `v${app.latest_version}` : "版本未知"}
-          </p>
+          <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground">
+            <span className="font-mono">
+              {app.latest_version ? `v${app.latest_version}` : "版本未知"}
+            </span>
+            <span>·</span>
+            <span>{app.artifact_count} 个下载</span>
+          </div>
         </div>
       </div>
 
-      <p className="mt-3 line-clamp-2 min-h-[2.5rem] text-xs leading-5 text-muted-foreground">
+      <p className="mt-2 line-clamp-2 text-[11px] leading-[1.45] text-muted-foreground">
         {app.description || "暂无简介，点击查看软件详情与下载。"}
       </p>
 
-      <div className="mt-3 flex flex-wrap items-center gap-1">
-        {app.platforms.slice(0, 3).map((platform) => (
-          <Badge key={platform} variant="outline">
-            {PLATFORM_LABELS[platform] || platform}
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        {app.platforms.slice(0, 2).map((value) => (
+          <Badge key={value} variant={PLATFORM_BADGE[value] || "outline"}>
+            {PLATFORM_LABELS[value] || value}
           </Badge>
         ))}
-        {app.categories.slice(0, 2).map((category) => (
-          <Badge key={category} variant="secondary">
-            {CATEGORY_LABELS[category] || category}
+        {app.categories.slice(0, 1).map((value) => (
+          <Badge key={value} variant={CATEGORY_BADGE[value] || "secondary"}>
+            {CATEGORY_LABELS[value] || value}
           </Badge>
         ))}
         <span className="ml-auto text-[10px] text-muted-foreground">
@@ -362,47 +368,51 @@ function AppCard({ app }: { app: AppListItem }) {
         </span>
       </div>
 
-      <div className="mt-3 flex items-center justify-between border-t pt-2.5 text-[10px] text-muted-foreground">
-        <span>{app.artifact_count} 个下载</span>
+      <div className="mt-2 flex items-center justify-between border-t border-border/60 pt-1.5 text-[10px] text-muted-foreground">
         <span>{formatRelative(app.updated_at)}</span>
+        <ChevronRight className="h-3.5 w-3.5 opacity-0 transition-opacity group-hover:opacity-100" />
       </div>
     </Link>
   );
 }
 
 function AppRow({ app }: { app: AppListItem }) {
+  const gradient = useIconGradient(app.icon_url, app.name);
   return (
     <Link
       to={`/apps/${app.id}`}
-      className="group flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50"
+      style={{ backgroundImage: gradient.card }}
+      className="group flex items-center gap-2.5 px-3 py-2 transition-colors hover:bg-muted/45"
     >
       <AppIcon
         src={app.icon_url}
         name={app.name}
-        className="h-11 w-11 shrink-0 rounded-lg border bg-background"
+        className="h-9 w-9 shrink-0 rounded-lg border bg-background"
       />
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium group-hover:text-primary">{app.name}</span>
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-[13px] font-medium group-hover:text-primary">
+            {app.name}
+          </span>
           {app.low_confidence ? <Badge variant="warning">待确认</Badge> : null}
           {app.latest_version ? (
-            <span className="hidden font-mono text-[11px] text-muted-foreground sm:inline">
+            <span className="hidden font-mono text-[10px] text-muted-foreground sm:inline">
               v{app.latest_version}
             </span>
           ) : null}
+          <div className="ml-auto hidden shrink-0 items-center gap-1 lg:flex">
+            {app.platforms.slice(0, 2).map((value) => (
+              <Badge key={value} variant={PLATFORM_BADGE[value] || "outline"}>
+                {PLATFORM_LABELS[value] || value}
+              </Badge>
+            ))}
+          </div>
         </div>
-        <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+        <p className="truncate text-[11px] text-muted-foreground">
           {app.description || app.developer || "暂无简介"}
         </p>
       </div>
-      <div className="hidden shrink-0 items-center gap-1 md:flex">
-        {app.platforms.slice(0, 3).map((platform) => (
-          <Badge key={platform} variant="outline">
-            {PLATFORM_LABELS[platform] || platform}
-          </Badge>
-        ))}
-      </div>
-      <div className="hidden w-24 shrink-0 text-right text-[11px] text-muted-foreground sm:block">
+      <div className="hidden w-24 shrink-0 text-right text-[10px] text-muted-foreground sm:block">
         <div>{formatBytes(app.total_size)}</div>
         <div>{app.artifact_count} 个下载</div>
       </div>

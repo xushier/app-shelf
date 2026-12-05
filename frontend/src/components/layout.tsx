@@ -6,10 +6,13 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleUser,
+  Info,
   LayoutGrid,
   ListTodo,
   LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   X,
@@ -24,7 +27,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ThemeSwitcher, ThemeDots } from "@/components/theme";
+import { ThemeSwitcher } from "@/components/theme";
 import { useAuth } from "@/components/auth";
 import { api } from "@/lib/api";
 import type { DashboardStats } from "@/lib/types";
@@ -33,6 +36,7 @@ import { cn } from "@/lib/utils";
 const NAV = [
   { to: "/", label: "资源库", icon: LayoutGrid, end: true },
   { to: "/jobs", label: "任务", icon: ListTodo, end: false },
+  { to: "/about", label: "关于", icon: Info, end: false },
   { to: "/settings", label: "设置", icon: Settings, end: false },
 ];
 
@@ -233,6 +237,20 @@ export function AppLayout() {
           >
             <Menu className="h-5 w-5" />
           </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="hidden shrink-0 md:inline-flex"
+            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+            title={collapsed ? "展开侧栏" : "收起侧栏"}
+            onClick={toggleCollapsed}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
+          </Button>
           <form onSubmit={submitSearch} className="relative min-w-0 max-w-md flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
@@ -273,7 +291,6 @@ export function AppLayout() {
           <Outlet />
         </main>
       </div>
-      <ThemeDots />
     </div>
   );
 }

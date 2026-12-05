@@ -7,19 +7,31 @@ import {
   ExternalLink,
   FileArchive,
   Link2,
+  MoreHorizontal,
+  ScanSearch,
   Share2,
+  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AppIcon } from "@/components/common";
+import { CATEGORY_BADGE, PLATFORM_BADGE } from "@/lib/badge-colors";
 import {
   CATEGORY_LABELS,
   PLATFORM_LABELS,
   formatBytes,
   formatDate,
 } from "@/lib/format";
+import { useIconGradient } from "@/lib/icon-color";
 import type { AppDetail, Artifact } from "@/lib/types";
 
 const CATEGORY_ORDER = [
@@ -39,6 +51,8 @@ export function AppShowcase({
   backHref,
   onEditApp,
   onSharePage,
+  onReparseApp,
+  onDeleteApp,
   renderArtifactMenu,
 }: {
   app: AppDetail;
@@ -46,8 +60,11 @@ export function AppShowcase({
   backHref?: string;
   onEditApp?: () => void;
   onSharePage?: () => void;
+  onReparseApp?: () => void;
+  onDeleteApp?: () => void;
   renderArtifactMenu?: (artifact: Artifact) => ReactNode;
 }) {
+  const gradient = useIconGradient(app.icon_url, app.name);
   const platforms = [...new Set(app.artifacts.map((item) => item.platform).filter(Boolean))] as string[];
   const totalSize = app.artifacts.reduce((sum, item) => sum + (item.file?.size || 0), 0);
   const groups = CATEGORY_ORDER.map((category) => ({
@@ -70,7 +87,7 @@ export function AppShowcase({
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-5 px-4 py-5 sm:px-6">
+    <div className="mx-auto grid w-full max-w-[1500px] gap-4 px-3 py-4 sm:px-6">
       {backHref ? (
         <Link
           to={backHref}
@@ -81,8 +98,11 @@ export function AppShowcase({
       ) : null}
 
       <section className="overflow-hidden rounded-2xl border bg-card shadow-sm">
-        <div className="h-24 bg-gradient-to-br from-primary/20 via-primary/[0.06] to-transparent sm:h-32" />
-        <div className="grid gap-4 px-5 pb-5 sm:px-7">
+        <div
+          className="h-24 sm:h-28"
+          style={{ backgroundImage: gradient.hero }}
+        />
+        <div className="grid gap-3 px-4 pb-4 sm:px-6">
           <div className="flex flex-wrap items-end gap-4">
             <AppIcon
               src={app.icon_url}
@@ -123,16 +143,47 @@ export function AppShowcase({
                   编辑资料
                 </Button>
               ) : null}
+              {onReparseApp || onDeleteApp ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="icon" aria-label="更多操作">
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    {onReparseApp ? (
+                      <DropdownMenuItem onClick={onReparseApp}>
+                        <ScanSearch className="h-4 w-4" /> 重新识别信息
+                      </DropdownMenuItem>
+                    ) : null}
+                    {onDeleteApp ? (
+                      <>
+                        <DropdownMenuSeparator className="my-1 h-px bg-border" />
+                        <DropdownMenuItem
+                          onClick={onDeleteApp}
+                          className="text-destructive focus:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4" /> 删除软件
+                        </DropdownMenuItem>
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             {platforms.map((platform) => (
-              <Badge key={platform} variant="outline">
+              <Badge key={platform} variant={PLATFORM_BADGE[platform] || "outline"}>
                 {PLATFORM_LABELS[platform] || platform}
               </Badge>
             ))}
-            {app.category ? <Badge variant="muted">{app.category}</Badge> : null}
+            {app.category ? (
+              <Badge variant={CATEGORY_BADGE[app.category] || "muted"}>
+                {CATEGORY_LABELS[app.category] || app.category}
+              </Badge>
+            ) : null}
             <Badge variant="outline">{app.artifacts.length} 个下载</Badge>
             <Badge variant="outline">{formatBytes(totalSize)}</Badge>
             {app.tags.map((tag) => (
@@ -145,16 +196,16 @@ export function AppShowcase({
       </section>
 
       {app.screenshots.length > 0 ? (
-        <section className="grid gap-3">
+        <section className="grid gap-2.5">
           <h2 className="text-base font-semibold">截图</h2>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {app.screenshots.map((src, index) => (
               <a
                 key={`${src}-${index}`}
                 href={src}
                 target="_blank"
                 rel="noreferrer"
-                className="group overflow-hidden rounded-xl border bg-muted"
+                className="group overflow-hidden rounded-lg border bg-muted"
               >
                 <img
                   src={src}
@@ -168,9 +219,9 @@ export function AppShowcase({
         </section>
       ) : null}
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="grid gap-5">
-          <section className="rounded-xl border bg-card p-5">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid gap-4">
+          <section className="rounded-xl border bg-card p-4">
             <h2 className="text-base font-semibold">软件简介</h2>
             <p className="mt-2 whitespace-pre-line text-sm leading-6 text-muted-foreground">
               {app.description || "暂无简介，可在“编辑资料”中补充软件介绍。"}
@@ -178,7 +229,7 @@ export function AppShowcase({
           </section>
 
           {app.install_guide ? (
-            <section className="rounded-xl border bg-card p-5">
+            <section className="rounded-xl border bg-card p-4">
               <h2 className="text-base font-semibold">安装教程</h2>
               <p className="mt-2 whitespace-pre-line text-sm leading-6 text-muted-foreground">
                 {app.install_guide}
@@ -218,20 +269,20 @@ export function AppShowcase({
         </aside>
       </div>
 
-      <section id="downloads" className="rounded-xl border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 p-5 pb-3">
+      <section id="downloads" className="scroll-mt-20 rounded-xl border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-4 pb-2.5">
           <h2 className="text-base font-semibold">下载</h2>
           <span className="text-xs text-muted-foreground">
             共 {app.artifacts.length} 个下载项
           </span>
         </div>
         {groups.length === 0 ? (
-          <p className="px-5 pb-6 text-sm text-muted-foreground">暂无可下载的文件或链接。</p>
+          <p className="px-4 pb-5 text-sm text-muted-foreground">暂无可下载的文件或链接。</p>
         ) : (
           <Tabs
             defaultValue={groups[0].category}
             key={groups.map((group) => group.category).join("-")}
-            className="px-5 pb-5"
+            className="px-4 pb-4"
           >
             <TabsList className="flex h-auto w-full flex-wrap justify-start">
               {groups.map((group) => (

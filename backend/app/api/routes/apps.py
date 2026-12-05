@@ -4,13 +4,14 @@ import io
 import mimetypes
 import re
 import secrets
+import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user, require_admin, require_perm
@@ -32,6 +33,8 @@ from app.models import (
     AppVisibility,
     Artifact,
     FileEntry,
+    LinkWatch,
+    ShareLink,
     Tag,
     User,
 )
@@ -46,6 +49,7 @@ from app.schemas import (
     OkResponse,
     Page,
     RenamePreview,
+    ReparseRequest,
 )
 from app.services import ai, jobs, naming, trash
 from app.services.storage import resolve_rel
@@ -254,6 +258,140 @@ def update_app(
         app.tags = tags
     db.commit()
     return OkResponse(message="已保存")
+
+
+@router.post("/apps/{app_id}/reparse", response_model=OkResponse)
+def reparse_app(
+    app_id: int,
+    payload: ReparseRequest | None = None,
+    user: User = Depends(require_perm("edit")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    from app.services.parsers import parse_file
+    from app.services.parsers.filename import clean_product_name
+    from app.services.scanner import _get_or_create_version, normalize_name, save_icon
+
+    app = _load_app(db, app_id)
+    if app is None or not can_view(db, app_id, user):
+        raise HTTPException(status_code=404, detail="应用不存在")
+    candidates = [
+        item
+        for item in app.artifacts
+        if item.entry_type == "file" and item.file and item.status == "active"
+    ]
+    artifact = None
+    if payload and payload.artifact_id is not None:
+        artifact = next((item for item in candidates if item.id == payload.artifact_id), None)
+        if artifact is None:
+            raise HTTPException(status_code=400, detail="该文件不可用于识别")
+    else:
+        artifact = max(candidates, key=lambda item: item.id, default=None)
+    if artifact is None or artifact.file is None:
+        raise HTTPException(status_code=400, detail="没有可用于识别的安装包文件")
+    path = resolve_rel(artifact.file.path)
+    if not path.exists():
+        raise HTTPException(status_code=400, detail="安装包文件不存在")
+
+    result = parse_file(path, artifact.file.path, deep=True)
+    if (
+        result.extra.get("parse_error")
+        and not result.product_name
+        and not result.version
+        and not result.icon_bytes
+    ):
+        raise HTTPException(status_code=400, detail=f"识别失败：{result.extra['parse_error']}")
+
+    incoming_name = clean_product_name(result.product_name or "")
+    if incoming_name and normalize_name(incoming_name) != normalize_name(app.name):
+        app.name = incoming_name
+        app.sort_name = normalize_name(incoming_name)
+        for item in app.artifacts:
+            item.naming_dirty = True
+    if result.company:
+        app.developer = result.company
+    if result.description:
+        app.description = result.description
+    if result.icon_bytes:
+        app.icon_path = save_icon(app, result.icon_bytes, result.icon_ext)
+
+    if result.category_hint:
+        artifact.category = result.category_hint
+    if result.platform:
+        artifact.platform = result.platform
+    if result.arch:
+        artifact.arch = result.arch
+    if result.version:
+        artifact.version_label = result.version
+        version = _get_or_create_version(db, app, result.version)
+        artifact.version_id = version.id
+    artifact.confidence = result.confidence
+    artifact.extra = {**artifact.extra, **result.extra}
+    artifact.recognized_by = "auto"
+
+    file_entry = artifact.file
+    file_entry.parse_status = "parsed"
+    file_entry.parse_error = result.extra.get("parse_error")
+    file_entry.parse_metadata = result.extra
+    file_entry.parsed_at = datetime.now(timezone.utc)
+    db.commit()
+    return OkResponse(message=f"已重新识别：{app.name}")
+
+
+@router.delete("/apps/{app_id}", response_model=OkResponse)
+def delete_app(
+    app_id: int,
+    user: User = Depends(require_perm("delete")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    app = _load_app(db, app_id)
+    if app is None or not can_view(db, app_id, user):
+        raise HTTPException(status_code=404, detail="应用不存在")
+    if any(item.status != "trashed" for item in app.artifacts):
+        raise HTTPException(status_code=400, detail="请先删除该软件的全部下载资源")
+
+    name = app.name
+    icon_folder = settings.icon_dir / str(app.id)
+    screenshots = list(app.screenshots or [])
+    artifact_ids = [item.id for item in app.artifacts]
+    file_ids = {item.file_id for item in app.artifacts if item.file_id}
+
+    for item in app.artifacts:
+        if item.file is None:
+            continue
+        path = resolve_rel(item.file.path)
+        try:
+            path.relative_to(settings.trash_dir)
+        except ValueError:
+            continue
+        path.unlink(missing_ok=True)
+
+    if artifact_ids:
+        db.execute(delete(ShareLink).where(ShareLink.artifact_id.in_(artifact_ids)))
+    db.execute(delete(AppShare).where(AppShare.app_id == app_id))
+    db.execute(delete(AppVisibility).where(AppVisibility.app_id == app_id))
+    db.execute(update(LinkWatch).where(LinkWatch.app_id == app_id).values(app_id=None))
+    db.execute(delete(Artifact).where(Artifact.app_id == app_id))
+    for file_id in file_ids:
+        remaining = db.scalar(select(func.count(Artifact.id)).where(Artifact.file_id == file_id))
+        if not remaining:
+            db.execute(delete(FileEntry).where(FileEntry.id == file_id))
+    db.expire_all()
+    db.delete(app)
+    db.commit()
+
+    shutil.rmtree(icon_folder, ignore_errors=True)
+    screenshot_dir = (settings.data_dir / "screenshots").resolve()
+    for url in screenshots:
+        filename = str(url).rsplit("/", 1)[-1]
+        if not re.fullmatch(r"[0-9a-f]{32}\.png", filename):
+            continue
+        path = (screenshot_dir / filename).resolve()
+        try:
+            path.relative_to(screenshot_dir)
+        except ValueError:
+            continue
+        path.unlink(missing_ok=True)
+    return OkResponse(message=f"已删除「{name}」")
 
 
 def _icon_response(app: App | None):

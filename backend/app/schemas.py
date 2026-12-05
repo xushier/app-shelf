@@ -234,6 +234,10 @@ class AppUpdate(BaseModel):
     tags: list[str] | None = None
 
 
+class ReparseRequest(BaseModel):
+    artifact_id: int | None = None
+
+
 class AppShareOut(BaseModel):
     token: str
     url: str

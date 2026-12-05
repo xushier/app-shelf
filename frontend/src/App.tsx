@@ -14,6 +14,7 @@ import { LibraryPage } from "@/pages/library";
 import { AppDetailPage } from "@/pages/app-detail";
 import { JobsPage } from "@/pages/jobs";
 import { SettingsPage } from "@/pages/settings";
+import { AboutPage } from "@/pages/about";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -46,6 +47,7 @@ function AppRoutes() {
           <Route path="apps/:id" element={<AppDetailPage />} />
           <Route path="jobs" element={<JobsPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="about" element={<AboutPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
