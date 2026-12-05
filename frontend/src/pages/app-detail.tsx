@@ -17,7 +17,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { Segmented } from "@/components/ui/segmented";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
@@ -612,16 +612,14 @@ function EditArtifactDialog({
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-1.5">
             <Label>类别</Label>
-            <Select
+            <Segmented
+              wrap
+              size="sm"
+              options={meta?.categories || Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
               value={form.category}
-              onChange={(event) => set("category", event.target.value)}
-            >
-              {(meta?.categories || Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))).map(
-                (item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
-                )
-              )}
-            </Select>
+              onChange={(value) => set("category", value)}
+              ariaLabel="产物类别"
+            />
           </div>
           <div className="grid gap-1.5">
             <Label>版本</Label>
@@ -629,29 +627,28 @@ function EditArtifactDialog({
           </div>
           <div className="grid gap-1.5">
             <Label>平台</Label>
-            <Select
+            <Segmented
+              wrap
+              size="sm"
+              options={[
+                { value: "", label: "未标注" },
+                ...(meta?.platforms || Object.entries(PLATFORM_LABELS).map(([value, label]) => ({ value, label }))),
+              ]}
               value={form.platform}
-              onChange={(event) => set("platform", event.target.value)}
-            >
-              <option value="">未标注</option>
-              {(meta?.platforms || Object.entries(PLATFORM_LABELS).map(([value, label]) => ({ value, label }))).map(
-                (item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
-                )
-              )}
-            </Select>
+              onChange={(value) => set("platform", value)}
+              ariaLabel="产物平台"
+            />
           </div>
           <div className="grid gap-1.5">
             <Label>架构</Label>
-            <Select
+            <Segmented
+              wrap
+              size="sm"
+              options={[{ value: "", label: "未标注" }, ...(meta?.archs || []).map((item) => ({ value: item, label: item }))]}
               value={form.arch}
-              onChange={(event) => set("arch", event.target.value)}
-            >
-              <option value="">未标注</option>
-              {(meta?.archs || []).map((item) => (
-                <option key={item} value={item}>{item}</option>
-              ))}
-            </Select>
+              onChange={(value) => set("arch", value)}
+              ariaLabel="产物架构"
+            />
           </div>
           <div className="grid gap-1.5">
             <Label>项目名（插件/皮肤）</Label>
@@ -961,16 +958,16 @@ function ReparseAppDialog({
         {candidates.length > 0 ? (
           <div className="grid gap-2">
             <Label>用于识别的安装包</Label>
-            <Select
+            <Segmented
+              wrap
+              options={candidates.map((artifact) => ({
+                value: String(artifact.id),
+                label: (artifact.display_name || artifact.file?.path || "未命名安装包").split("/").pop() || "未命名安装包",
+              }))}
               value={artifactId}
-              onChange={(event) => setArtifactId(event.target.value)}
-            >
-              {candidates.map((artifact) => (
-                <option key={artifact.id} value={artifact.id}>
-                  {artifact.display_name || artifact.file?.path}
-                </option>
-              ))}
-            </Select>
+              onChange={setArtifactId}
+              ariaLabel="用于识别的安装包"
+            />
             <p className="text-[11px] text-muted-foreground">
               即使之后删除全部下载资源，软件名称、图标与介绍仍会保留。
             </p>

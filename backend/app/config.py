@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = 20480
     chunk_size_mb: int = 8
     trash_retention_days: int = 30
+    job_retention_days: int = 7
     seven_zip_bin: str = "7zz"
     static_dir: Path | None = None
 

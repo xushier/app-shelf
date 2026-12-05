@@ -22,7 +22,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { Segmented } from "@/components/ui/segmented";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1149,14 +1149,15 @@ function AITab({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="ai-protocol">协议</Label>
-              <Select
-                id="ai-protocol"
+              <Segmented
+                options={[
+                  { value: "openai", label: "OpenAI 兼容" },
+                  { value: "anthropic", label: "Anthropic 兼容" },
+                ]}
                 value={form.ai.protocol}
-                onChange={(event) => updateAI({ protocol: event.target.value })}
-              >
-                <option value="openai">OpenAI 兼容</option>
-                <option value="anthropic">Anthropic 兼容</option>
-              </Select>
+                onChange={(value) => updateAI({ protocol: value })}
+                ariaLabel="AI 协议"
+              />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="ai-model">模型</Label>
@@ -1586,14 +1587,15 @@ function UserDialog({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="user-role">角色</Label>
-              <Select
-                id="user-role"
+              <Segmented
+                options={[
+                  { value: "user", label: "普通用户" },
+                  { value: "admin", label: "管理员" },
+                ]}
                 value={role}
-                onChange={(event) => setRole(event.target.value)}
-              >
-                <option value="user">普通用户</option>
-                <option value="admin">管理员</option>
-              </Select>
+                onChange={setRole}
+                ariaLabel="用户角色"
+              />
             </div>
             <label className="flex items-center gap-2 self-end pb-2 text-xs">
               <Checkbox
@@ -2225,42 +2227,38 @@ function LinkDialog({
               required
             />
           </div>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="link-mode">模式</Label>
-              <Select
-                id="link-mode"
+              <Segmented
+                options={[
+                  { value: "direct", label: "直链" },
+                  { value: "json", label: "JSON 接口" },
+                ]}
                 value={form.mode}
-                onChange={(event) => setForm((prev) => ({ ...prev, mode: event.target.value }))}
-              >
-                <option value="direct">直链</option>
-                <option value="json">JSON 接口</option>
-              </Select>
+                onChange={(value) => setForm((prev) => ({ ...prev, mode: value }))}
+                ariaLabel="链接模式"
+              />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="link-category">类别</Label>
-              <Select
-                id="link-category"
+              <Segmented
+                wrap
+                options={categoryOptions}
                 value={form.category}
-                onChange={(event) => setForm((prev) => ({ ...prev, category: event.target.value }))}
-              >
-                {categoryOptions.map((item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
-                ))}
-              </Select>
+                onChange={(value) => setForm((prev) => ({ ...prev, category: value }))}
+                ariaLabel="链接类别"
+              />
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="link-platform">平台</Label>
-              <Select
-                id="link-platform"
+              <Segmented
+                wrap
+                options={[{ value: "", label: "自动判断" }, ...platformOptions]}
                 value={form.platform}
-                onChange={(event) => setForm((prev) => ({ ...prev, platform: event.target.value }))}
-              >
-                <option value="">自动判断</option>
-                {platformOptions.map((item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
-                ))}
-              </Select>
+                onChange={(value) => setForm((prev) => ({ ...prev, platform: value }))}
+                ariaLabel="链接平台"
+              />
             </div>
           </div>
 

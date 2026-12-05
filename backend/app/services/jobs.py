@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -201,6 +201,30 @@ def _handle_purge_trash(db: Session, job: Job) -> dict:
     return purge_expired(db)
 
 
+FINISHED_JOB_STATUSES = ("success", "failed", "canceled")
+
+
+def cleanup_finished_jobs(db: Session, retention_days: int | None = None) -> dict:
+    days = settings.job_retention_days if retention_days is None else retention_days
+    if days <= 0:
+        return {"deleted": 0}
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    result = db.execute(
+        delete(Job).where(
+            Job.status.in_(FINISHED_JOB_STATUSES),
+            Job.finished_at.is_not(None),
+            Job.finished_at < cutoff,
+        )
+    )
+    db.commit()
+    return {"deleted": result.rowcount or 0}
+
+
+@register("cleanup_jobs")
+def _handle_cleanup_jobs(db: Session, job: Job) -> dict:
+    return cleanup_finished_jobs(db)
+
+
 def _enqueue_auto_actions(db: Session, source: Source, artifact_ids: list[int]) -> int:
     if not (source.auto_rename or source.auto_organize):
         return 0
@@ -247,6 +271,11 @@ def _scheduled_purge() -> None:
         enqueue(db, "purge_trash", {}, priority=900)
 
 
+def _scheduled_cleanup_jobs() -> None:
+    with SessionLocal() as db:
+        enqueue(db, "cleanup_jobs", {}, priority=900)
+
+
 def _scan_interval_minutes() -> int:
     from app.models import Setting
 
@@ -275,5 +304,13 @@ def build_scheduler() -> BackgroundScheduler:
     )
     scheduler.add_job(
         _scheduled_purge, "cron", hour=3, minute=30, id="purge", replace_existing=True
+    )
+    scheduler.add_job(
+        _scheduled_cleanup_jobs,
+        "cron",
+        hour=4,
+        minute=0,
+        id="cleanup-jobs",
+        replace_existing=True,
     )
     return scheduler

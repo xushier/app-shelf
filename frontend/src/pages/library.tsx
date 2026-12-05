@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { Select } from "@/components/ui/select";
+import { Segmented } from "@/components/ui/segmented";
 import { UploadDialog } from "@/components/upload-dialog";
 import { AppIcon, EmptyState, LoadingScreen } from "@/components/common";
 import { useAuth } from "@/components/auth";
@@ -31,6 +31,18 @@ import { cn } from "@/lib/utils";
 const PLATFORM_OPTIONS = [
   { value: "", label: "全部平台" },
   ...Object.entries(PLATFORM_LABELS).map(([value, label]) => ({ value, label })),
+];
+
+const STATUS_OPTIONS = [
+  { value: "", label: "全部状态" },
+  { value: "low_confidence", label: "待确认" },
+  { value: "missing", label: "文件缺失" },
+];
+
+const SORT_OPTIONS = [
+  { value: "name", label: "按名称" },
+  { value: "updated", label: "按更新时间" },
+  { value: "created", label: "按加入时间" },
 ];
 
 export function LibraryPage() {
@@ -133,30 +145,24 @@ export function LibraryPage() {
             className="h-9 rounded-full pl-8"
           />
         </div>
-        <Select
+        <Segmented
+          options={PLATFORM_OPTIONS}
           value={platform}
-          onChange={(event) => update({ platform: event.target.value, page: null })}
-        >
-          {PLATFORM_OPTIONS.map((item) => (
-            <option key={item.value} value={item.value}>{item.label}</option>
-          ))}
-        </Select>
-        <Select
+          onChange={(value) => update({ platform: value, page: null })}
+          ariaLabel="平台筛选"
+        />
+        <Segmented
+          options={STATUS_OPTIONS}
           value={status}
-          onChange={(event) => update({ status: event.target.value, page: null })}
-        >
-          <option value="">全部状态</option>
-          <option value="low_confidence">待确认</option>
-          <option value="missing">文件缺失</option>
-        </Select>
-        <Select
+          onChange={(value) => update({ status: value, page: null })}
+          ariaLabel="状态筛选"
+        />
+        <Segmented
+          options={SORT_OPTIONS}
           value={sort}
-          onChange={(event) => update({ sort: event.target.value, page: null })}
-        >
-          <option value="name">按名称</option>
-          <option value="updated">按更新时间</option>
-          <option value="created">按加入时间</option>
-        </Select>
+          onChange={(value) => update({ sort: value, page: null })}
+          ariaLabel="排序方式"
+        />
         <div className="ml-auto flex items-center rounded-full border p-0.5">
           <Button
             variant={view === "grid" ? "secondary" : "ghost"}

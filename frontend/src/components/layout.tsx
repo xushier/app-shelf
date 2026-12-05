@@ -163,8 +163,7 @@ export function AppLayout() {
         <SidebarNav navItems={navItems} collapsed={collapsed} stats={stats} />
         {!collapsed ? (
           <div className="px-4 py-3 text-[10px] leading-4 text-muted-foreground">
-            <div>{stats?.apps ?? 0} 个应用 · {stats?.artifacts ?? 0} 个产物</div>
-            <div className="truncate">挂载目录内有序归档</div>
+            {stats?.apps ?? 0} 个应用 · {stats?.artifacts ?? 0} 个产物
           </div>
         ) : null}
         <div className="border-t p-2">
@@ -219,8 +218,7 @@ export function AppLayout() {
               onNavigate={() => setMobileOpen(false)}
             />
             <div className="border-t px-4 py-3 text-[10px] leading-4 text-muted-foreground">
-              <div>{stats?.apps ?? 0} 个应用 · {stats?.artifacts ?? 0} 个产物</div>
-              <div className="truncate">挂载目录内有序归档</div>
+              {stats?.apps ?? 0} 个应用 · {stats?.artifacts ?? 0} 个产物
             </div>
           </aside>
         </div>

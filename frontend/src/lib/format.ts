@@ -27,6 +27,7 @@ export const JOB_TYPE_LABELS: Record<string, string> = {
   organize_artifact: "整理",
   check_link: "检查链接",
   purge_trash: "清理回收站",
+  cleanup_jobs: "清理任务记录",
   ai_recognize: "AI 识别",
 };
 
