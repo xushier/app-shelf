@@ -1,0 +1,41 @@
+name: app-manager
+
+services:
+  app-manager:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: app-manager:local
+    container_name: app-manager
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8000"
+    environment:
+      APP_ENV: production
+      APP_SECRET_KEY: "${APP_SECRET_KEY:?请先在 .env 中设置 APP_SECRET_KEY}"
+      APP_DATA_DIR: /data
+      APP_MOUNT_ROOT: /mnt/apps
+      APP_STATIC_DIR: /app/static
+      APP_SEVEN_ZIP_BIN: 7z
+      APP_COOKIE_SECURE: "${APP_COOKIE_SECURE:-false}"
+      APP_DATABASE_URL: "${APP_DATABASE_URL:-}"
+      APP_SCAN_INTERVAL_MINUTES: "${APP_SCAN_INTERVAL_MINUTES:-30}"
+      APP_TRASH_RETENTION_DAYS: "${APP_TRASH_RETENTION_DAYS:-30}"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-Asia/Shanghai}"
+    volumes:
+      - ./data:/data
+      - "${APPS_DIR:?请先在 .env 中设置 APPS_DIR}:/mnt/apps"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health').read()",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s

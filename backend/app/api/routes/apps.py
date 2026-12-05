@@ -1,0 +1,420 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.deps import get_current_user, require_admin, require_perm
+from app.api.serializers import (
+    app_detail,
+    app_list_item,
+    artifact_out,
+    can_view,
+    visibility_filter,
+)
+from app.api.routes.files import file_response
+from app.config import settings
+from app.constants import ARCHS, ARTIFACT_CATEGORIES, PLATFORMS
+from app.db import get_db
+from app.models import App, AppTag, AppVisibility, Artifact, FileEntry, Tag, User
+from app.schemas import (
+    AppDetail,
+    AppListItem,
+    AppUpdate,
+    ArtifactOut,
+    ArtifactUpdate,
+    BatchRequest,
+    OkResponse,
+    Page,
+    RenamePreview,
+)
+from app.services import ai, jobs, naming, trash
+from app.services.storage import resolve_rel
+
+router = APIRouter(tags=["apps"])
+
+
+def _load_app(db: Session, app_id: int) -> App | None:
+    return db.scalar(
+        select(App)
+        .where(App.id == app_id)
+        .options(
+            selectinload(App.artifacts).selectinload(Artifact.file),
+            selectinload(App.versions),
+            selectinload(App.tags),
+        )
+    )
+
+
+def _artifact(db: Session, artifact_id: int) -> Artifact:
+    return db.scalar(
+        select(Artifact)
+        .where(Artifact.id == artifact_id)
+        .options(
+            selectinload(Artifact.file),
+            selectinload(Artifact.app).selectinload(App.tags),
+        )
+    ) or _raise_404("产物不存在")
+
+
+def _raise_404(message: str):
+    raise HTTPException(status_code=404, detail=message)
+
+
+def _check_artifact(db: Session, artifact_id: int, user: User) -> Artifact:
+    artifact = _artifact(db, artifact_id)
+    if not can_view(db, artifact.app_id, user):
+        raise HTTPException(status_code=404, detail="产物不存在")
+    return artifact
+
+
+@router.get("/apps", response_model=Page[AppListItem])
+def list_apps(
+    q: str | None = None,
+    category: str | None = None,
+    platform: str | None = None,
+    tag: str | None = None,
+    status_filter: str | None = None,
+    sort: str = "name",
+    page: int = 1,
+    page_size: int = 50,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Page[AppListItem]:
+    page = max(page, 1)
+    page_size = max(1, min(page_size, 200))
+    query = select(App).where(visibility_filter(user))
+    if q:
+        like = f"%{q.strip()}%"
+        query = query.where(
+            or_(App.name.ilike(like), App.developer.ilike(like), App.description.ilike(like))
+        )
+    if category:
+        query = query.where(
+            App.id.in_(
+                select(Artifact.app_id).where(
+                    Artifact.category == category, Artifact.status != "trashed"
+                )
+            )
+        )
+    if platform:
+        query = query.where(
+            App.id.in_(
+                select(Artifact.app_id).where(
+                    Artifact.platform == platform, Artifact.status != "trashed"
+                )
+            )
+        )
+    if status_filter == "missing":
+        query = query.where(
+            App.id.in_(select(Artifact.app_id).where(Artifact.status == "missing"))
+        )
+    if status_filter == "low_confidence":
+        query = query.where(
+            App.id.in_(
+                select(Artifact.app_id).where(
+                    Artifact.confidence < 0.65, Artifact.status != "trashed"
+                )
+            )
+        )
+    if tag:
+        query = query.join(AppTag, AppTag.app_id == App.id).join(
+            Tag, Tag.id == AppTag.tag_id
+        ).where(Tag.name == tag)
+    total = db.scalar(select(func.count()).select_from(query.subquery())) or 0
+    if sort == "updated":
+        query = query.order_by(App.updated_at.desc())
+    elif sort == "created":
+        query = query.order_by(App.created_at.desc())
+    else:
+        query = query.order_by(App.sort_name, App.name)
+    apps = (
+        db.scalars(
+            query.options(
+                selectinload(App.artifacts).selectinload(Artifact.file),
+                selectinload(App.tags),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+        .unique()
+        .all()
+    )
+    return Page[AppListItem](
+        items=[AppListItem(**app_list_item(app)) for app in apps],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/apps/{app_id}", response_model=AppDetail)
+def get_app(
+    app_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AppDetail:
+    app = _load_app(db, app_id)
+    if app is None or not can_view(db, app_id, user):
+        raise HTTPException(status_code=404, detail="应用不存在")
+    return AppDetail(**app_detail(db, app))
+
+
+@router.patch("/apps/{app_id}", response_model=OkResponse)
+def update_app(
+    app_id: int,
+    payload: AppUpdate,
+    user: User = Depends(require_perm("edit")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    app = _load_app(db, app_id)
+    if app is None:
+        raise HTTPException(status_code=404, detail="应用不存在")
+    naming_changed = False
+    for field in ("name", "developer", "category", "description"):
+        value = getattr(payload, field)
+        if value is not None:
+            if field in {"name", "developer", "category"} and value != getattr(app, field):
+                naming_changed = True
+            setattr(app, field, value)
+    if naming_changed:
+        for item in app.artifacts:
+            item.naming_dirty = True
+    if payload.name:
+        from app.services.scanner import normalize_name
+
+        app.sort_name = normalize_name(payload.name)
+    if payload.tags is not None:
+        tags = []
+        for name in payload.tags:
+            name = name.strip()
+            if not name:
+                continue
+            tag = db.scalar(select(Tag).where(Tag.name == name))
+            if tag is None:
+                tag = Tag(name=name)
+                db.add(tag)
+                db.flush()
+            tags.append(tag)
+        app.tags = tags
+    db.commit()
+    return OkResponse(message="已保存")
+
+
+@router.get("/apps/{app_id}/icon")
+def app_icon(
+    app_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    app = db.get(App, app_id)
+    if app is None or not app.icon_path or not can_view(db, app_id, user):
+        raise HTTPException(status_code=404, detail="图标不存在")
+    path = (settings.icon_dir / app.icon_path).resolve()
+    try:
+        path.relative_to(settings.icon_dir.resolve())
+    except ValueError:
+        raise HTTPException(status_code=404, detail="图标不存在")
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="图标不存在")
+    media = "image/png" if path.suffix == ".png" else "image/x-icon"
+    return FileResponse(path, media_type=media, headers={"Cache-Control": "max-age=3600"})
+
+
+@router.get("/apps/{app_id}/visibility")
+def app_visibility(
+    app_id: int,
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows = db.scalars(
+        select(AppVisibility).where(
+            AppVisibility.app_id == app_id, AppVisibility.hidden.is_(True)
+        )
+    ).all()
+    return {"hidden_user_ids": [row.user_id for row in rows]}
+
+
+@router.put("/apps/{app_id}/visibility/{user_id}", response_model=OkResponse)
+def set_visibility(
+    app_id: int,
+    user_id: int,
+    hidden: bool = Body(embed=True),
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    row = db.get(AppVisibility, (app_id, user_id))
+    if hidden:
+        if row is None:
+            db.add(AppVisibility(app_id=app_id, user_id=user_id, hidden=True))
+        else:
+            row.hidden = True
+    elif row is not None:
+        db.delete(row)
+    db.commit()
+    return OkResponse(message="可见性已更新")
+
+
+@router.post("/apps/batch", response_model=OkResponse)
+def batch_artifacts(
+    payload: BatchRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    if payload.action in {"rename", "organize"}:
+        from app.security import has_permission
+
+        if not has_permission(user, payload.action):
+            raise HTTPException(status_code=403, detail="没有该操作权限")
+    count = 0
+    for artifact_id in payload.ids:
+        artifact = _check_artifact(db, artifact_id, user)
+        if payload.action == "rename":
+            jobs.enqueue(db, "rename_artifact", {"artifact_id": artifact.id}, created_by=user.id)
+            count += 1
+        elif payload.action == "organize":
+            jobs.enqueue(
+                db, "organize_artifact", {"artifact_id": artifact.id}, created_by=user.id
+            )
+            count += 1
+        elif payload.action == "delete":
+            from app.security import has_permission
+
+            if not has_permission(user, "delete"):
+                raise HTTPException(status_code=403, detail="没有删除权限")
+            trash.trash_artifact(db, artifact, actor_id=user.id)
+            count += 1
+        elif payload.action == "tag" and payload.tag:
+            tag = db.scalar(select(Tag).where(Tag.name == payload.tag))
+            if tag is None:
+                tag = Tag(name=payload.tag)
+                db.add(tag)
+                db.flush()
+            if tag not in artifact.app.tags:
+                artifact.app.tags.append(tag)
+            count += 1
+        else:
+            raise HTTPException(status_code=400, detail="不支持的批量操作")
+    db.commit()
+    return OkResponse(message=f"已提交 {count} 个操作")
+
+
+@router.get("/artifacts/{artifact_id}", response_model=ArtifactOut)
+def get_artifact(
+    artifact_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ArtifactOut:
+    artifact = _check_artifact(db, artifact_id, user)
+    return ArtifactOut(**artifact_out(db, artifact, True))
+
+
+@router.patch("/artifacts/{artifact_id}", response_model=OkResponse)
+def update_artifact(
+    artifact_id: int,
+    payload: ArtifactUpdate,
+    user: User = Depends(require_perm("edit")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    artifact = _check_artifact(db, artifact_id, user)
+    values = payload.model_dump(exclude_unset=True)
+    if "category" in values and values["category"] not in ARTIFACT_CATEGORIES:
+        raise HTTPException(status_code=400, detail="类别无效")
+    if values.get("platform") and values["platform"] not in PLATFORMS:
+        raise HTTPException(status_code=400, detail="平台无效")
+    if values.get("arch") and values["arch"] not in ARCHS:
+        raise HTTPException(status_code=400, detail="架构无效")
+    changed = False
+    for field, value in values.items():
+        setattr(artifact, field, value)
+        changed = True
+    if changed:
+        artifact.recognized_by = "manual"
+        artifact.naming_dirty = True
+    db.commit()
+    return OkResponse(message="已保存，建议重新命名" if changed else "无修改")
+
+
+@router.post("/artifacts/{artifact_id}/rename-preview", response_model=RenamePreview)
+def rename_preview(
+    artifact_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RenamePreview:
+    artifact = _check_artifact(db, artifact_id, user)
+    return RenamePreview(**naming.preview(db, artifact))
+
+
+@router.post("/artifacts/{artifact_id}/rename", response_model=OkResponse)
+def rename_artifact(
+    artifact_id: int,
+    user: User = Depends(require_perm("rename")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    artifact = _check_artifact(db, artifact_id, user)
+    if artifact.entry_type != "file":
+        raise HTTPException(status_code=400, detail="外链产物不支持重命名")
+    job = jobs.enqueue(
+        db, "rename_artifact", {"artifact_id": artifact.id}, created_by=user.id
+    )
+    return OkResponse(message=f"重命名任务 #{job.id} 已入队")
+
+
+@router.post("/artifacts/{artifact_id}/organize", response_model=OkResponse)
+def organize_artifact(
+    artifact_id: int,
+    user: User = Depends(require_perm("organize")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    artifact = _check_artifact(db, artifact_id, user)
+    if artifact.entry_type != "file":
+        raise HTTPException(status_code=400, detail="外链产物不支持整理")
+    job = jobs.enqueue(
+        db, "organize_artifact", {"artifact_id": artifact.id}, created_by=user.id
+    )
+    return OkResponse(message=f"整理任务 #{job.id} 已入队")
+
+
+@router.post("/artifacts/{artifact_id}/ai-recognize")
+def ai_recognize(
+    artifact_id: int,
+    apply: bool = Body(default=False, embed=True),
+    use_icon: bool = Body(default=True, embed=True),
+    user: User = Depends(require_perm("edit")),
+    db: Session = Depends(get_db),
+) -> dict:
+    artifact = _check_artifact(db, artifact_id, user)
+    try:
+        return ai.recognize_artifact(db, artifact, apply=apply, use_icon=use_icon)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/artifacts/{artifact_id}", response_model=OkResponse)
+def delete_artifact(
+    artifact_id: int,
+    user: User = Depends(require_perm("delete")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    artifact = _check_artifact(db, artifact_id, user)
+    result = trash.trash_artifact(db, artifact, actor_id=user.id)
+    return OkResponse(message=f"已移入回收站（{result.get('status')}）")
+
+
+@router.get("/artifacts/{artifact_id}/download")
+def download_artifact(
+    artifact_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    artifact = _check_artifact(db, artifact_id, user)
+    if artifact.entry_type != "file" or not artifact.file:
+        raise HTTPException(status_code=400, detail="该产物不是文件")
+    if artifact.status != "active":
+        raise HTTPException(status_code=404, detail="文件不可用")
+    path = resolve_rel(artifact.file.path)
+    return file_response(path, Path(artifact.file.path).name, request.headers.get("range"))
