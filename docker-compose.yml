@@ -2,10 +2,7 @@ name: app-manager
 
 services:
   app-manager:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: app-manager:local
+    image: ghcr.io/xushier/app-shelf:${APP_SHELF_TAG:-latest}
     container_name: app-manager
     restart: unless-stopped
     ports:
