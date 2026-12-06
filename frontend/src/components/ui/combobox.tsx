@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, Plus, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export interface ComboboxOption {
@@ -16,6 +16,9 @@ interface ComboboxProps {
   className?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  /** 允许输入并采用不在候选中的自定义值 */
+  allowCustom?: boolean;
+  customHint?: string;
 }
 
 /** 可搜索下拉：输入关键字过滤选项 */
@@ -28,6 +31,8 @@ export function Combobox({
   className,
   disabled = false,
   ariaLabel,
+  allowCustom = false,
+  customHint = "使用",
 }: ComboboxProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -40,6 +45,11 @@ export function Combobox({
     if (!keyword) return options;
     return options.filter((option) => option.label.toLowerCase().includes(keyword));
   }, [options, query]);
+  const customValue = query.trim();
+  const showCustom =
+    allowCustom &&
+    customValue !== "" &&
+    !options.some((option) => option.value === customValue || option.label === customValue);
 
   useEffect(() => {
     if (!open) return;
@@ -103,7 +113,19 @@ export function Combobox({
             />
           </div>
           <div className="max-h-52 overflow-y-auto p-1">
-            {filtered.length === 0 ? (
+            {showCustom ? (
+              <button
+                type="button"
+                onClick={() => choose(customValue)}
+                className="mb-1 flex w-full items-center gap-2 rounded-md border border-dashed border-border px-2 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted hover:text-foreground"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">
+                  {customHint}“{customValue}”
+                </span>
+              </button>
+            ) : null}
+            {filtered.length === 0 && !showCustom ? (
               <p className="px-2 py-3 text-center text-[11px] text-muted-foreground">{emptyText}</p>
             ) : (
               filtered.map((option) => {

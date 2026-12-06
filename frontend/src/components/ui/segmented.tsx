@@ -85,7 +85,7 @@ export function Segmented({
   return (
     <div
       className={cn(
-        "relative max-w-full overflow-x-auto rounded-full border bg-muted/50 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        "relative max-w-full overflow-x-auto rounded-full border bg-muted p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         className
       )}
     >

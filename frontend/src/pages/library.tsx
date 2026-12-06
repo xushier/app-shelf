@@ -168,6 +168,7 @@ export function LibraryPage() {
             variant={view === "grid" ? "secondary" : "ghost"}
             size="icon-sm"
             title="卡片视图"
+            className="rounded-full"
             onClick={() => update({ view: "grid" })}
           >
             <LayoutGrid className="h-4 w-4" />
@@ -176,6 +177,7 @@ export function LibraryPage() {
             variant={view === "list" ? "secondary" : "ghost"}
             size="icon-sm"
             title="列表视图"
+            className="rounded-full"
             onClick={() => update({ view: "list" })}
           >
             <List className="h-4 w-4" />

@@ -87,7 +87,12 @@ export function AppShowcase({
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-[1500px] gap-4 px-3 py-4 sm:px-6">
+    <div className="relative isolate mx-auto grid w-full max-w-[1500px] gap-4 px-3 py-4 sm:px-6">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[560px]"
+        style={{ backgroundImage: gradient.page }}
+      />
       {backHref ? (
         <Link
           to={backHref}

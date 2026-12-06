@@ -202,7 +202,20 @@ def app_facets(
         for key, count in merged.items()
     ]
     categories.sort(key=lambda item: (-item["count"], item["label"]))
-    return {"total": sum(merged.values()), "categories": categories}
+    developer_rows = db.execute(
+        select(App.developer)
+        .where(visibility_filter(user), App.developer.is_not(None))
+        .distinct()
+    ).all()
+    developers = sorted(
+        {(value or "").strip() for (value,) in developer_rows if (value or "").strip()},
+        key=str.casefold,
+    )
+    return {
+        "total": sum(merged.values()),
+        "categories": categories,
+        "developers": developers,
+    }
 
 
 @router.get("/apps/{app_id}", response_model=AppDetail)

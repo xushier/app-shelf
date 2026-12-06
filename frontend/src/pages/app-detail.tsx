@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -43,6 +43,7 @@ import { api, del, patch, post } from "@/lib/api";
 import { CATEGORY_LABELS, PLATFORM_LABELS, formatDate } from "@/lib/format";
 import type {
   AppDetail,
+  AppFacets,
   AppShareInfo,
   Artifact,
   MetaOptions,
@@ -78,6 +79,11 @@ export function AppDetailPage() {
     queryKey: ["meta"],
     queryFn: () => api<MetaOptions>("/meta/options"),
     staleTime: Infinity,
+  });
+  const { data: facets } = useQuery({
+    queryKey: ["app-facets"],
+    queryFn: () => api<AppFacets>("/apps/facets"),
+    staleTime: 30_000,
   });
 
   if (isLoading) return <LoadingScreen />;
@@ -227,6 +233,7 @@ export function AppDetailPage() {
       {dialog?.type === "edit-app" ? (
         <EditAppDialog
           app={app}
+          facets={facets}
           onClose={() => setDialog(null)}
           onSaved={() => {
             setDialog(null);
@@ -320,16 +327,32 @@ export function AppDetailPage() {
 
 function EditAppDialog({
   app,
+  facets,
   onClose,
   onSaved,
 }: {
   app: AppDetail;
+  facets?: AppFacets;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [name, setName] = useState(app.name);
   const [developer, setDeveloper] = useState(app.developer || "");
   const [category, setCategory] = useState(app.category || "");
+  const developerOptions = useMemo(() => {
+    const values = new Set(facets?.developers ?? []);
+    if (developer) values.add(developer);
+    return Array.from(values).map((value) => ({ value, label: value }));
+  }, [facets, developer]);
+  const categoryOptions = useMemo(() => {
+    const values = new Set(
+      (facets?.categories ?? [])
+        .map((item) => item.label)
+        .filter((label) => label && label !== "未分类")
+    );
+    if (category) values.add(category);
+    return Array.from(values).map((value) => ({ value, label: value }));
+  }, [facets, category]);
   const [description, setDescription] = useState(app.description || "");
   const [installGuide, setInstallGuide] = useState(app.install_guide || "");
   const [screenshots, setScreenshots] = useState(app.screenshots.join("\n"));
@@ -404,12 +427,12 @@ function EditAppDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="grid max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] !gap-0 !p-0">
+        <DialogHeader className="shrink-0 border-b px-6 py-4 pr-12">
           <DialogTitle>编辑应用</DialogTitle>
           <DialogDescription>修改名称或分类后，相关产物将标记为“建议重命名”。</DialogDescription>
         </DialogHeader>
-        <div className="grid gap-3">
+        <div className="grid min-h-0 gap-3 overflow-y-auto px-6 py-4">
           <div className="grid gap-1.5">
             <Label>名称</Label>
             <Input value={name} onChange={(event) => setName(event.target.value)} />
@@ -417,14 +440,26 @@ function EditAppDialog({
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5">
               <Label>开发商</Label>
-              <Input value={developer} onChange={(event) => setDeveloper(event.target.value)} />
+              <Combobox
+                options={developerOptions}
+                value={developer}
+                onChange={setDeveloper}
+                placeholder="选择或输入开发商"
+                allowCustom
+                customHint="使用开发商"
+                ariaLabel="开发商"
+              />
             </div>
             <div className="grid gap-1.5">
               <Label>应用分类</Label>
-              <Input
+              <Combobox
+                options={categoryOptions}
                 value={category}
-                onChange={(event) => setCategory(event.target.value)}
-                placeholder="如：开发工具"
+                onChange={setCategory}
+                placeholder="选择或输入分类"
+                allowCustom
+                customHint="使用分类"
+                ariaLabel="应用分类"
               />
             </div>
           </div>
@@ -500,7 +535,7 @@ function EditAppDialog({
             />
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t px-6 py-3">
           <Button variant="outline" onClick={onClose}>取消</Button>
           <Button onClick={save} disabled={busy || !name.trim()}>保存</Button>
         </DialogFooter>
@@ -618,14 +653,14 @@ function EditArtifactDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-xl">
-        <DialogHeader>
+      <DialogContent className="grid max-h-[85vh] max-w-xl grid-rows-[auto_minmax(0,1fr)_auto] !gap-0 !p-0">
+        <DialogHeader className="shrink-0 border-b px-6 py-4 pr-12">
           <DialogTitle>编辑产物元数据</DialogTitle>
           <DialogDescription className="break-all font-mono text-[10px]">
             {artifact.file?.path}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid min-h-0 grid-cols-2 gap-3 overflow-y-auto px-6 py-4">
           <div className="grid gap-1.5">
             <Label>类别</Label>
             <Combobox
@@ -681,7 +716,7 @@ function EditArtifactDialog({
             <Textarea value={form.note} onChange={(event) => set("note", event.target.value)} />
           </div>
         </div>
-        <DialogFooter>
+        <DialogFooter className="shrink-0 border-t px-6 py-3">
           <Button variant="outline" onClick={onClose}>取消</Button>
           <Button onClick={save} disabled={busy}>保存</Button>
         </DialogFooter>

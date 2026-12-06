@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 export interface IconGradient {
   card: string;
   hero: string;
+  /** 整页顶部低透明度环境色 */
+  page: string;
 }
 
 const cache = new Map<string, IconGradient>();
@@ -19,6 +21,7 @@ function buildGradient(hue: number, saturation: number): IconGradient {
   return {
     card: `linear-gradient(135deg, hsl(${hue} ${saturation}% 55% / 0.16), hsl(${hue} ${saturation}% 55% / 0.04) 58%, transparent)`,
     hero: `linear-gradient(135deg, hsl(${hue} ${saturation}% 52% / 0.36), hsl(${hue} ${saturation}% 55% / 0.12) 52%, transparent 82%)`,
+    page: `linear-gradient(180deg, hsl(${hue} ${saturation}% 55% / 0.12), hsl(${hue} ${saturation}% 55% / 0.06) 34%, hsl(${hue} ${saturation}% 55% / 0.02) 62%, transparent 82%)`,
   };
 }
 

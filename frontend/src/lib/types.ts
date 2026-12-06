@@ -238,6 +238,7 @@ export interface AppFacetCategory {
 export interface AppFacets {
   total: number;
   categories: AppFacetCategory[];
+  developers?: string[];
 }
 
 export interface RenamePreview {
