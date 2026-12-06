@@ -102,19 +102,20 @@ export function AppShowcase({
         </Link>
       ) : null}
 
-      <section className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+      <section className="relative overflow-hidden rounded-2xl border bg-card shadow-sm">
         <div
-          className="h-24 sm:h-28"
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
           style={{ backgroundImage: gradient.hero }}
         />
-        <div className="grid gap-3 px-4 pb-4 sm:px-6">
-          <div className="flex flex-wrap items-end gap-4">
+        <div className="relative grid gap-3 p-4 sm:p-6">
+          <div className="flex flex-wrap items-center gap-4">
             <AppIcon
               src={app.icon_url}
               name={app.name}
-              className="-mt-12 h-24 w-24 rounded-2xl border-2 border-background bg-background p-1.5 shadow-lg"
+              className="h-20 w-20 shrink-0 rounded-2xl border border-border/60 bg-background p-1.5 shadow-md sm:h-24 sm:w-24"
             />
-            <div className="min-w-0 flex-1 pb-1">
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-2xl font-semibold leading-tight sm:text-3xl">{app.name}</h1>
                 {app.latest_version ? (
@@ -126,7 +127,7 @@ export function AppShowcase({
                 {app.category ? ` · ${app.category}` : ""}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2 pb-1">
+            <div className="flex flex-wrap items-center gap-2">
               {app.artifacts.length > 0 ? (
                 <Button asChild>
                   <a href="#downloads">

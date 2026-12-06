@@ -20,8 +20,11 @@ function hashHue(seed: string): number {
 function buildGradient(hue: number, saturation: number): IconGradient {
   return {
     card: `linear-gradient(135deg, hsl(${hue} ${saturation}% 55% / 0.16), hsl(${hue} ${saturation}% 55% / 0.04) 58%, transparent)`,
-    hero: `linear-gradient(135deg, hsl(${hue} ${saturation}% 52% / 0.36), hsl(${hue} ${saturation}% 55% / 0.12) 52%, transparent 82%)`,
-    page: `linear-gradient(180deg, hsl(${hue} ${saturation}% 55% / 0.12), hsl(${hue} ${saturation}% 55% / 0.06) 34%, hsl(${hue} ${saturation}% 55% / 0.02) 62%, transparent 82%)`,
+    hero: `linear-gradient(135deg, hsl(${hue} ${saturation}% 54% / 0.3), hsl(${hue} ${saturation}% 54% / 0.13) 46%, hsl(${hue} ${saturation}% 54% / 0.04) 72%, transparent 90%)`,
+    page: [
+      `radial-gradient(960px 520px at 8% -10%, hsl(${hue} ${saturation}% 55% / 0.14), transparent 70%)`,
+      `radial-gradient(720px 420px at 92% -14%, hsl(${hue} ${saturation}% 55% / 0.08), transparent 72%)`,
+    ].join(", "),
   };
 }
 

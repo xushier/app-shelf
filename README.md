@@ -44,12 +44,12 @@ docker compose up -d
 | 标签 | 说明 |
 | --- | --- |
 | `latest` | 最新构建，随 main 分支更新 |
-| `0.5.1` 等版本号 | 固定版本，生产环境建议使用 |
+| `0.5.2` 等版本号 | 固定版本，生产环境建议使用 |
 
 在 `.env` 中通过 `APP_SHELF_TAG` 选择标签：
 
 ```env
-APP_SHELF_TAG=0.5.1
+APP_SHELF_TAG=0.5.2
 ```
 
 ### 配置项
