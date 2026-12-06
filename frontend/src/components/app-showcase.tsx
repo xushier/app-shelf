@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AppIcon } from "@/components/common";
-import { CATEGORY_BADGE, PLATFORM_BADGE } from "@/lib/badge-colors";
+import { CATEGORY_BADGE, PLATFORM_BADGE, SOURCE_BADGE } from "@/lib/badge-colors";
 import {
   CATEGORY_LABELS,
   PLATFORM_LABELS,
@@ -349,6 +349,11 @@ function ArtifactRow({
           <span className="truncate text-sm font-medium">{title}</span>
           {artifact.version_label ? (
             <Badge variant="secondary">v{artifact.version_label}</Badge>
+          ) : null}
+          {artifact.source_label ? (
+            <Badge variant={SOURCE_BADGE[artifact.source_type] || "muted"}>
+              {artifact.source_label}
+            </Badge>
           ) : null}
         </div>
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">

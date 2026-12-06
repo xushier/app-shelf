@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.constants import CATEGORY_LABELS
-from app.models import App, AppVisibility, Artifact, User
+from app.models import App, AppVisibility, Artifact, Source, User
 from app.services import naming
 from app.services.storage import resolve_rel
 
@@ -47,6 +47,15 @@ def artifact_out(
     db: Session, artifact: Artifact, include_preview: bool = False
 ) -> dict:
     file_entry = artifact.file
+    source = db.get(Source, artifact.source_id) if artifact.source_id else None
+    if source is not None:
+        source_type, source_label = "source", source.name
+    elif artifact.source_url:
+        source_type, source_label = "link", "链接下载"
+    elif artifact.from_inbox:
+        source_type, source_label = "upload", "网页上传"
+    else:
+        source_type, source_label = "local", "本地文件夹"
     data = {
         "id": artifact.id,
         "app_id": artifact.app_id,
@@ -69,6 +78,8 @@ def artifact_out(
         "status": artifact.status,
         "naming_dirty": artifact.naming_dirty,
         "from_inbox": artifact.from_inbox,
+        "source_type": source_type,
+        "source_label": source_label,
         "display_name": artifact.display_name,
         "extra": artifact.extra or {},
         "updated_at": artifact.updated_at,

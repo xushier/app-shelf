@@ -103,6 +103,8 @@ export interface Artifact {
   status: string;
   naming_dirty: boolean;
   from_inbox: boolean;
+  source_type: string;
+  source_label: string;
   display_name: string | null;
   extra: Record<string, unknown>;
   file: FileInfo | null;

@@ -333,6 +333,77 @@ def reparse_app(
     file_entry.parse_error = result.extra.get("parse_error")
     file_entry.parse_metadata = result.extra
     file_entry.parsed_at = datetime.now(timezone.utc)
+    ai.auto_recognize(db, artifact)
+    db.commit()
+    return OkResponse(message=f"已重新识别：{app.name}")
+
+
+@router.post("/artifacts/{artifact_id}/reparse", response_model=OkResponse)
+def reparse_artifact(
+    artifact_id: int,
+    user: User = Depends(require_perm("edit")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    from app.services.parsers import parse_file
+    from app.services.parsers.filename import clean_product_name
+    from app.services.scanner import _get_or_create_version, normalize_name, save_icon
+
+    artifact = _artifact(db, artifact_id)
+    if not can_view(db, artifact.app_id, user):
+        raise HTTPException(status_code=404, detail="产物不存在")
+    if artifact.entry_type != "file" or artifact.file is None:
+        raise HTTPException(status_code=400, detail="该产物不是文件，无法识别")
+    path = resolve_rel(artifact.file.path)
+    if not path.exists():
+        raise HTTPException(status_code=400, detail="安装包文件不存在")
+
+    result = parse_file(path, artifact.file.path, deep=True)
+    if (
+        result.extra.get("parse_error")
+        and not result.product_name
+        and not result.version
+        and not result.icon_bytes
+    ):
+        raise HTTPException(status_code=400, detail=f"识别失败：{result.extra['parse_error']}")
+
+    app = artifact.app
+    incoming_name = clean_product_name(result.product_name or "")
+    if incoming_name and normalize_name(incoming_name) != normalize_name(app.name):
+        app.name = incoming_name
+        app.sort_name = normalize_name(incoming_name)
+        db.execute(
+            update(Artifact)
+            .where(Artifact.app_id == app.id)
+            .values(naming_dirty=True)
+        )
+    if result.company:
+        app.developer = result.company
+    if result.description:
+        app.description = result.description
+    if result.icon_bytes:
+        app.icon_path = save_icon(app, result.icon_bytes, result.icon_ext)
+
+    if result.category_hint:
+        artifact.category = result.category_hint
+    if result.platform:
+        artifact.platform = result.platform
+    if result.arch:
+        artifact.arch = result.arch
+    if result.version:
+        artifact.version_label = result.version
+        version = _get_or_create_version(db, app, result.version)
+        artifact.version_id = version.id
+    artifact.confidence = result.confidence
+    artifact.extra = {**artifact.extra, **result.extra}
+    artifact.recognized_by = "auto"
+    artifact.naming_dirty = True
+
+    file_entry = artifact.file
+    file_entry.parse_status = "parsed"
+    file_entry.parse_error = result.extra.get("parse_error")
+    file_entry.parse_metadata = result.extra
+    file_entry.parsed_at = datetime.now(timezone.utc)
+    ai.auto_recognize(db, artifact)
     db.commit()
     return OkResponse(message=f"已重新识别：{app.name}")
 

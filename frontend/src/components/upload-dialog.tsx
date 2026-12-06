@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { AlertCircle, CheckCircle2, FileArchive, UploadCloud, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileArchive, Link2, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -41,6 +42,8 @@ export function UploadDialog({
 }) {
   const [items, setItems] = useState<UploadItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
+  const [importing, setImporting] = useState(false);
 
   function addFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -104,6 +107,22 @@ export function UploadDialog({
     }
   }
 
+  async function importLink() {
+    const url = linkUrl.trim();
+    if (!url) return;
+    setImporting(true);
+    try {
+      const result = await post<{ message: string }>("/links/import", { url });
+      toast.success(result.message);
+      setLinkUrl("");
+      onUploaded();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "链接导入失败");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   return (
     <Dialog
       open={open}
@@ -136,6 +155,33 @@ export function UploadDialog({
             onChange={(event) => addFiles(event.currentTarget.files)}
           />
         </label>
+
+        <div className="rounded-xl border bg-muted/20 p-3">
+          <div className="flex items-center gap-1.5 text-xs font-medium">
+            <Link2 className="h-3.5 w-3.5" /> 或从链接导入
+            <span className="font-normal text-muted-foreground">一次性下载，不建立更新监控</span>
+          </div>
+          <div className="mt-2 flex gap-2">
+            <Input
+              value={linkUrl}
+              onChange={(event) => setLinkUrl(event.target.value)}
+              placeholder="https://example.com/app.dmg"
+              className="h-9 flex-1"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !importing) void importLink();
+              }}
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-9"
+              onClick={() => void importLink()}
+              disabled={importing || !linkUrl.trim()}
+            >
+              {importing ? "下载中…" : "导入"}
+            </Button>
+          </div>
+        </div>
 
         {items.length > 0 ? (
           <div className="max-h-64 space-y-2 overflow-y-auto">

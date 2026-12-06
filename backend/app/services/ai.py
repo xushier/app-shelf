@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from pathlib import Path
 
 import httpx
@@ -10,6 +11,8 @@ from sqlalchemy.orm import Session
 from app.constants import ARTIFACT_CATEGORIES, ARCHS, PLATFORMS
 from app.models import Artifact, Setting
 from app.security import decrypt_secret, encrypt_secret
+
+logger = logging.getLogger(__name__)
 
 AI_SETTING_KEY = "ai.config"
 DEFAULT_PROMPT = (
@@ -74,6 +77,12 @@ def _image_data(artifact: Artifact) -> str | None:
 def _build_prompt(artifact: Artifact) -> str:
     file_entry = artifact.file
     config = artifact.app
+    detected = artifact.extra if isinstance(artifact.extra, dict) else {}
+    detected = {
+        key: detected.get(key)
+        for key in ("product_name", "company", "version", "platform", "arch", "description")
+        if detected.get(key)
+    }
     payload = {
         "app": config.name if config else None,
         "developer": config.developer if config else None,
@@ -82,6 +91,7 @@ def _build_prompt(artifact: Artifact) -> str:
         "current_category": artifact.category,
         "current_platform": artifact.platform,
         "current_version": artifact.version_label,
+        "detected": detected,
     }
     return f"{DEFAULT_PROMPT}\n\n信息：{json.dumps(payload, ensure_ascii=False)}"
 
@@ -203,6 +213,24 @@ def recognize_artifact(
         artifact.naming_dirty = True
         db.commit()
     return {"suggestion": data, "applied": apply}
+
+
+def auto_recognize(db: Session, artifact: Artifact) -> None:
+    """内置识别完成后按同样时机自动执行 AI 识别，失败不影响主流程。"""
+    if artifact.recognized_by == "manual":
+        return
+    config = get_ai_config(db)
+    if not config.get("enabled"):
+        return
+    try:
+        recognize_artifact(
+            db,
+            artifact,
+            apply=True,
+            use_icon=bool(config.get("use_icon", True)),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("AI 自动识别失败 artifact=%s: %s", artifact.id, exc)
 
 
 def encode_key(key: str) -> str:

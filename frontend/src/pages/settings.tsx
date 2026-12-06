@@ -22,7 +22,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Segmented } from "@/components/ui/segmented";
+import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1149,7 +1149,7 @@ function AITab({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label htmlFor="ai-protocol">协议</Label>
-              <Segmented
+              <Combobox
                 options={[
                   { value: "openai", label: "OpenAI 兼容" },
                   { value: "anthropic", label: "Anthropic 兼容" },
@@ -1587,7 +1587,7 @@ function UserDialog({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="user-role">角色</Label>
-              <Segmented
+              <Combobox
                 options={[
                   { value: "user", label: "普通用户" },
                   { value: "admin", label: "管理员" },
@@ -1661,6 +1661,12 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
     queryKey: ["links"],
     queryFn: () => api<LinkItem[]>("/links"),
   });
+  const appOptionsQuery = useQuery({
+    queryKey: ["apps", "link-options"],
+    queryFn: () => api<{ items: { id: number; name: string }[] }>("/apps?page_size=500"),
+    staleTime: 60_000,
+  });
+  const appNames = new Map((appOptionsQuery.data?.items || []).map((item) => [item.id, item.name]));
 
   async function refreshMaintenance() {
     await Promise.all([
@@ -1784,6 +1790,11 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
                             最新：{link.last_version}
                           </div>
                         ) : null}
+                        {link.app_id ? (
+                          <div className="text-[10px] text-muted-foreground">
+                            绑定：{appNames.get(link.app_id) || `#${link.app_id}`}
+                          </div>
+                        ) : null}
                       </div>
                       <Checkbox
                         checked={link.enabled}
@@ -1859,6 +1870,11 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
                         {link.last_version ? (
                           <div className="text-[10px] text-muted-foreground">
                             最新：{link.last_version}
+                          </div>
+                        ) : null}
+                        {link.app_id ? (
+                          <div className="text-[10px] text-muted-foreground">
+                            绑定：{appNames.get(link.app_id) || `#${link.app_id}`}
                           </div>
                         ) : null}
                       </td>
@@ -2033,6 +2049,7 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
         open={linkDialog !== null}
         link={linkDialog?.link ?? null}
         meta={meta}
+        apps={appOptionsQuery.data?.items || []}
         onOpenChange={(open) => {
           if (!open) setLinkDialog(null);
         }}
@@ -2071,6 +2088,7 @@ function MaintenanceTab({ meta }: { meta?: MetaOptions }) {
 interface LinkForm {
   name: string;
   url: string;
+  app_id: number | null;
   mode: string;
   category: string;
   platform: string;
@@ -2085,18 +2103,21 @@ function LinkDialog({
   open,
   link,
   meta,
+  apps,
   onOpenChange,
   onSaved,
 }: {
   open: boolean;
   link: LinkItem | null;
   meta?: MetaOptions;
+  apps: { id: number; name: string }[];
   onOpenChange: (open: boolean) => void;
   onSaved: () => void | Promise<void>;
 }) {
   const [form, setForm] = useState<LinkForm>({
     name: "",
     url: "",
+    app_id: null,
     mode: "direct",
     category: "official_installer",
     platform: "",
@@ -2113,6 +2134,7 @@ function LinkDialog({
     setForm({
       name: link?.name || "",
       url: link?.url || "",
+      app_id: link?.app_id ?? null,
       mode: link?.mode || "direct",
       category: link?.category || "official_installer",
       platform: link?.platform || "",
@@ -2157,6 +2179,7 @@ function LinkDialog({
       const payload = {
         name: form.name.trim(),
         url: form.url.trim(),
+        app_id: form.app_id,
         mode: form.mode,
         category: form.category,
         platform: form.platform || null,
@@ -2218,6 +2241,23 @@ function LinkDialog({
             </div>
           </div>
           <div className="grid gap-1.5">
+            <Label>绑定应用（可选）</Label>
+            <Combobox
+              options={[
+                { value: "", label: "不绑定，按独立下载处理" },
+                ...apps.map((item) => ({ value: String(item.id), label: item.name })),
+              ]}
+              value={form.app_id === null ? "" : String(form.app_id)}
+              onChange={(value) =>
+                setForm((prev) => ({ ...prev, app_id: value ? Number(value) : null }))
+              }
+              ariaLabel="绑定应用"
+            />
+            <p className="text-[10px] text-muted-foreground">
+              绑定后，检测到的新版本会下载并归入该软件。
+            </p>
+          </div>
+          <div className="grid gap-1.5">
             <Label htmlFor="link-url">URL</Label>
             <Input
               id="link-url"
@@ -2230,7 +2270,7 @@ function LinkDialog({
           <div className="grid gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="link-mode">模式</Label>
-              <Segmented
+              <Combobox
                 options={[
                   { value: "direct", label: "直链" },
                   { value: "json", label: "JSON 接口" },
@@ -2242,8 +2282,7 @@ function LinkDialog({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="link-category">类别</Label>
-              <Segmented
-                wrap
+              <Combobox
                 options={categoryOptions}
                 value={form.category}
                 onChange={(value) => setForm((prev) => ({ ...prev, category: value }))}
@@ -2252,8 +2291,7 @@ function LinkDialog({
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="link-platform">平台</Label>
-              <Segmented
-                wrap
+              <Combobox
                 options={[{ value: "", label: "自动判断" }, ...platformOptions]}
                 value={form.platform}
                 onChange={(value) => setForm((prev) => ({ ...prev, platform: value }))}

@@ -278,6 +278,9 @@ def ingest_file(
         )
         db.add(artifact)
         db.flush()
+        from app.services import ai
+
+        ai.auto_recognize(db, artifact)
         preview = naming.preview(db, artifact)
         artifact.naming_dirty = preview["filename"] != path.name
     else:
@@ -322,6 +325,10 @@ def ingest_file(
         version = _get_or_create_version(db, app, label) if label else None
         artifact.version_id = version.id if version else artifact.version_id
         artifact.status = "active"
+        if artifact.recognized_by == "auto":
+            from app.services import ai
+
+            ai.auto_recognize(db, artifact)
 
     db.commit()
     return existing, artifact, "imported"

@@ -7,6 +7,7 @@ import {
   FolderInput,
   MoreHorizontal,
   Pencil,
+  RefreshCw,
   ScanSearch,
   Share2,
   Sparkles,
@@ -17,7 +18,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
-import { Segmented } from "@/components/ui/segmented";
+import { Combobox } from "@/components/ui/combobox";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
@@ -122,6 +123,16 @@ export function AppDetailPage() {
     }
   }
 
+  async function reparseArtifact(artifact: Artifact) {
+    try {
+      const result = await post<{ message: string }>(`/artifacts/${artifact.id}/reparse`);
+      toast.success(result.message);
+      refreshSoon();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "重新识别失败");
+    }
+  }
+
   async function openAi(artifact: Artifact) {
     setDialog({ type: "ai", artifact });
     try {
@@ -173,6 +184,11 @@ export function AppDetailPage() {
           {canRename || canOrganize ? (
             <DropdownMenuItem onClick={() => void openPreview(artifact)}>
               <Wand2 className="h-4 w-4" /> 重命名 / 整理…
+            </DropdownMenuItem>
+          ) : null}
+          {canEdit ? (
+            <DropdownMenuItem onClick={() => void reparseArtifact(artifact)}>
+              <RefreshCw className="h-4 w-4" /> 重新检测文件信息
             </DropdownMenuItem>
           ) : null}
           {canEdit ? (
@@ -612,9 +628,7 @@ function EditArtifactDialog({
         <div className="grid grid-cols-2 gap-3">
           <div className="grid gap-1.5">
             <Label>类别</Label>
-            <Segmented
-              wrap
-              size="sm"
+            <Combobox
               options={meta?.categories || Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
               value={form.category}
               onChange={(value) => set("category", value)}
@@ -627,9 +641,7 @@ function EditArtifactDialog({
           </div>
           <div className="grid gap-1.5">
             <Label>平台</Label>
-            <Segmented
-              wrap
-              size="sm"
+            <Combobox
               options={[
                 { value: "", label: "未标注" },
                 ...(meta?.platforms || Object.entries(PLATFORM_LABELS).map(([value, label]) => ({ value, label }))),
@@ -641,9 +653,7 @@ function EditArtifactDialog({
           </div>
           <div className="grid gap-1.5">
             <Label>架构</Label>
-            <Segmented
-              wrap
-              size="sm"
+            <Combobox
               options={[{ value: "", label: "未标注" }, ...(meta?.archs || []).map((item) => ({ value: item, label: item }))]}
               value={form.arch}
               onChange={(value) => set("arch", value)}
@@ -958,11 +968,10 @@ function ReparseAppDialog({
         {candidates.length > 0 ? (
           <div className="grid gap-2">
             <Label>用于识别的安装包</Label>
-            <Segmented
-              wrap
+            <Combobox
               options={candidates.map((artifact) => ({
                 value: String(artifact.id),
-                label: (artifact.display_name || artifact.file?.path || "未命名安装包").split("/").pop() || "未命名安装包",
+                label: artifact.display_name || artifact.file?.path || "未命名安装包",
               }))}
               value={artifactId}
               onChange={setArtifactId}

@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 from app.api.deps import require_perm
 from app.db import get_db
 from app.models import LinkWatch, User
-from app.schemas import LinkCreate, LinkOut, LinkUpdate, OkResponse
-from app.services import jobs
+from app.schemas import LinkCreate, LinkImportRequest, LinkOut, LinkUpdate, OkResponse
+from app.services import jobs, watcher
 
 router = APIRouter(prefix="/links", tags=["links"])
 
@@ -36,6 +36,22 @@ def create_link(
     db.commit()
     db.refresh(link)
     return LinkOut.model_validate(link)
+
+
+@router.post("/import", response_model=OkResponse)
+def import_link(
+    payload: LinkImportRequest,
+    user: User = Depends(require_perm("upload")),
+    db: Session = Depends(get_db),
+) -> OkResponse:
+    try:
+        artifact = watcher.import_url(db, payload.url.strip())
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if artifact is None:
+        return OkResponse(message="文件已存在，未重复导入")
+    label = artifact.display_name or (artifact.file.path if artifact.file else "文件")
+    return OkResponse(message=f"已下载并导入：{label}")
 
 
 @router.patch("/{link_id}", response_model=LinkOut)

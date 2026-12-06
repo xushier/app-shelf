@@ -9,6 +9,13 @@ export const PLATFORM_BADGE: Record<string, BadgeProps["variant"]> = {
   universal: "indigo",
 };
 
+export const SOURCE_BADGE: Record<string, BadgeProps["variant"]> = {
+  source: "sky",
+  upload: "teal",
+  link: "violet",
+  local: "muted",
+};
+
 export const CATEGORY_BADGE: Record<string, BadgeProps["variant"]> = {
   official_installer: "sky",
   official_portable: "teal",

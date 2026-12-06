@@ -199,6 +199,8 @@ class ArtifactOut(BaseModel):
     status: str = "active"
     naming_dirty: bool = False
     from_inbox: bool = False
+    source_type: str = "local"
+    source_label: str = ""
     display_name: str | None = None
     extra: dict = Field(default_factory=dict)
     file: FileOut | None = None
@@ -349,6 +351,10 @@ class ShareUnlock(BaseModel):
 
 class ShareTicket(BaseModel):
     ticket: str
+
+
+class LinkImportRequest(BaseModel):
+    url: str
 
 
 class LinkCreate(BaseModel):

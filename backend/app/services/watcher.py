@@ -77,6 +77,26 @@ def _download(url: str, headers: dict, fallback_name: str) -> tuple[Path, str, d
     return tmp, name, meta
 
 
+def import_url(db: Session, url: str) -> Artifact | None:
+    """一次性链接导入：下载到收件箱并按普通上传文件解析，不建立监控。"""
+    if urlparse(url).scheme not in {"http", "https"}:
+        raise ValueError("链接必须是 http/https 地址")
+    tmp, filename, _meta = _download(url, {}, "download")
+    try:
+        target = unique_path(settings.inbox_dir / safe_filename(filename))
+        shutil.move(str(tmp), target)
+        _file, artifact, _status = scanner.ingest_file(
+            db, target, source_id=None, from_inbox=True, deep=False
+        )
+    finally:
+        tmp.unlink(missing_ok=True)
+    if artifact is not None:
+        artifact.source_url = url
+        artifact.from_inbox = True
+        db.commit()
+    return artifact
+
+
 def _ingest_download(
     db: Session,
     watch: LinkWatch,
